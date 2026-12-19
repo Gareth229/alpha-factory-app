@@ -4,10 +4,10 @@ Endpoints from the official BRAIN API doc: /authentication (incl. biometrics
 persona flow), /simulations (single + multi, REGULAR and SUPER), /alphas/<id>, recordsets,
 /users/<id>/activities/diversity, /data-fields, OPTIONS /simulations.
 
-Endpoints NOT in the official doc, taken from WorldQuant's ACE library usage and
+Endpoints NOT in the official doc, taken from the ACE starter library usage and
 public client code: /alphas/<id>/check, /alphas/<id>/correlations/{prod,self},
 /alphas/<id>/submit, /operators, /data-sets, /users/self, /simulations/super-selection
-(SuperAlpha selection preview, as WorldQuant's ace_lib calls it). They are used only
+(SuperAlpha selection preview, as ace_lib calls it). They are used only
 on demand (buttons), never in the simulation loop.
 """
 from __future__ import annotations
@@ -658,7 +658,7 @@ class MockBrain(BrainClient):
                 a["selection"] = {"code": "turnover < 0.2 && prod_correlation < 0.6"}
                 a["combo"] = {"code": "combo_a(alpha, nlength = 250, mode = 'algo2')"}
             else:
-                a["regular"] = {"code": f"group_rank(ts_rank(ts_backfill(anl4_eps_fy{i % 3}, 60), 252), industry)"}
+                a["regular"] = {"code": f"group_rank(ts_rank(ts_backfill(demo_est_fy{i % 3}, 60), 252), industry)"}
             seed = int(hashlib.md5(a["id"].encode()).hexdigest()[:8], 16)
             cum, pnl = 0.0, []
             r2 = random.Random(seed)

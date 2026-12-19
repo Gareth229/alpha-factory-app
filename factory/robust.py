@@ -92,7 +92,7 @@ _NOT_FIELDS = {"ts", "group", "vec", "days", "trade", "last", "rank", "scale", "
 
 
 def dataset_prefix(expression: str) -> str:
-    """Best guess of the dataset an expression uses: the most common field-id prefix (e.g. anl4, mdl77)."""
+    """Best guess of the dataset an expression uses: the most common field-id prefix (the part before the first underscore)."""
     counts: dict[str, int] = defaultdict(int)
     for m in _IDENT_RE.finditer(expression or ""):
         p = m.group(1)

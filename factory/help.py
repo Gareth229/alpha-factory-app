@@ -32,7 +32,7 @@ waits, and collects every number. No copy-pasting.
 **Dataset ➜ hypotheses**
 
 1. **Settings**: region preset fills sensible defaults (the grey note says the region's traps).
-2. **Fields**: type a dataset ID (e.g. `analyst4`) and *Load*, or paste a field list.
+2. **Fields**: type a dataset ID and *Load*, or paste a field list.
 3. **Roles** (this is where the economic sense lives). For each field say what it *means*:
    - `signal+` higher = better, `signal-` higher = worse, `signal?` unsure (gets **SIGN?**)
    - `scale` denominator, `pair` comparison leg, `gate` event/attention, `risk` uncertainty
@@ -40,7 +40,7 @@ waits, and collects every number. No copy-pasting.
 4. **Mechanisms**: each template is one economic story. Start with 2-3 and one lookback.
 5. **Preview**: every candidate is pre-checked (fields, operators, caps, vector/matrix) before it costs a sim. Untick what you don't want, then **Add to queue**.
 
-WorldQuant's own advice: one lookback, one neutralization, 10-50 sims, then widen only what works.
+Good practice: one lookback, one neutralization, 10-50 sims, then widen only what works.
 """,
     "Import from Claude": """
 **Paste Claude's reply as-is.**

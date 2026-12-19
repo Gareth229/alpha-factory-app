@@ -91,7 +91,7 @@ def is_super(row: dict) -> bool:
 def build_payload(row: dict) -> dict:
     s = dict(BASE_SETTINGS)
     if is_super(row):
-        # Shape from the official API doc + WorldQuant's ace_lib.generate_alpha(alpha_type="SUPER").
+        # Shape from the official API doc + ace_lib.generate_alpha(alpha_type="SUPER").
         s.pop("simulationMode", None)
         s.update(SUPER_DEFAULTS)
         s.update(row["settings"])

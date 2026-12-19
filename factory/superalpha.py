@@ -48,7 +48,7 @@ SELECTION_TEMPLATES = [
             "Cheap-to-trade components; helps fitness.", True),
     Snippet("Breadth", "(long_count + short_count) * (self_correlation < 0.6) * (prod_correlation < 0.7)",
             "Wide books first, with correlation caps.", True),
-    Snippet("By dataset", 'in(datasets, "fundamental6")',
+    Snippet("By dataset", 'in(datasets, "your_dataset_id")',
             "Only alphas built on one dataset (put your dataset id in the quotes).", True),
 ]
 

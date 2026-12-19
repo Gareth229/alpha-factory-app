@@ -1,6 +1,6 @@
 """PowerPool generator: many distinct, simple hypotheses on one dataset, within Power Pool limits.
 
-Power Pool rules (BRAIN docs): Sharpe >= 1, at most 8 operators (ts_backfill / group_backfill
+Power Pool rules: Sharpe >= 1, at most 8 operators (ts_backfill / group_backfill
 don't count), at most 3 non-grouping fields, Power Pool self-correlation < 0.5, and a description
 of 100+ characters (Idea / Rationale for data / Rationale for operators).
 

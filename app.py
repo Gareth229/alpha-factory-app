@@ -428,7 +428,7 @@ def page_start():
 
 
 def page_connect():
-    theme.page_title('Connect', 'Sign in to WorldQuant BRAIN with your own account.')
+    theme.page_title('Connect', 'Sign in to BRAIN with your own account.')
     if is_demo():
         if not auth_info():
             client().login()
@@ -548,7 +548,7 @@ def page_factory():
     tab_api, tab_paste, tab_cached = st.tabs(["Load from BRAIN", "Paste a field list", "Already loaded"])
     with tab_api:
         c = st.columns([2, 2, 1])
-        ds = c[0].text_input("Dataset ID", placeholder="e.g. analyst4, model77, news12", key="fac_ds")
+        ds = c[0].text_input("Dataset ID", placeholder="a dataset ID from BRAIN's Data page", key="fac_ds")
         search = c[1].text_input("…or search text", key="fac_search")
         if c[2].button("Load fields", type="primary", width="stretch"):
             with st.spinner("Fetching field list..."):
@@ -766,7 +766,7 @@ def page_super():
                                help="How BRAIN treats the selection value. POSITIVE is the ace_lib default.")
         sel_lim = c[1].number_input("Selection limit", 1, 1000, int(SUPER_DEFAULTS["selectionLimit"]), key="sup_limit",
                                     help="At most this many alphas go in. ace_lib uses 100.")
-        c[2].caption("GLB tip from BRAIN docs: build components on TOP3000 or MINVOL1M and combine them on "
+        c[2].caption("GLB tip: build components on TOP3000 or MINVOL1M and combine them on "
                      "TOPDIV3000. SuperAlpha turnover must be 2% to 40%.")
 
         mine = library.my_super_templates()
@@ -1426,7 +1426,7 @@ def page_link():
                 st.error(f"Sync failed: {e}")
     st.info(sv.message)
     st.markdown("**How it works**\n"
-                "1. Tell Claude in the project chat what to research, e.g. *run analyst4 on GLB*.\n"
+                "1. Tell Claude in the project chat what to research, e.g. *research this dataset on GLB*.\n"
                 "2. Claude asks this app for the field list, writes a batch, and drops it in the repo.\n"
                 "3. The app picks it up within a minute, pre-checks it, and simulates it.\n"
                 "4. Finished results go back to the repo automatically, and Claude reads them, logs the lessons "
@@ -1565,7 +1565,7 @@ def page_sweep():
                 ds = st.session_state.get(f"sw_ds_{blanks[0]}", "")
                 c[0].text_input("Dataset ID", value=ds, disabled=True, key=f"sw_ds_view_{b}")
             else:
-                ds = c[0].text_input("Dataset ID", key=f"sw_ds_{b}", placeholder="e.g. analyst4, model77")
+                ds = c[0].text_input("Dataset ID", key=f"sw_ds_{b}", placeholder="a dataset ID")
             types = c[1].multiselect("Field types", ["MATRIX", "VECTOR"], default=["MATRIX", "VECTOR"], key=f"sw_ty_{b}")
             cov = c[2].slider("Min coverage", 0.0, 1.0, 0.5, 0.05, key=f"sw_cov_{b}")
             back = c[3].selectbox("Backfill", [0, 20, 60, 120, 252], index=2, key=f"sw_bf_{b}",
@@ -1668,7 +1668,7 @@ def page_powerpool():
 
     theme.section("2 · Dataset")
     c = st.columns([1.6, 1.1, 1.6, 1.6])
-    ds_txt = c[0].text_input("Dataset ID(s)", key="pp_ds", placeholder="e.g. analyst4  (comma for several)")
+    ds_txt = c[0].text_input("Dataset ID(s)", key="pp_ds", placeholder="dataset ID (comma for several)")
     cov = c[1].slider("Min coverage", 0.0, 1.0, 0.6, 0.05, key="pp_cov")
     inc = c[2].text_input("Only fields containing", key="pp_inc", placeholder="optional, e.g. eps, revision")
     exc = c[3].text_input("Skip fields containing", key="pp_exc", placeholder="optional, e.g. std")

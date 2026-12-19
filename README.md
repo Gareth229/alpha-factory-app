@@ -1,6 +1,6 @@
 # Streamlit Alpha Factory
 
-A research workspace for WorldQuant BRAIN consultants. It runs on your own laptop, sends your alphas to BRAIN
+A research workspace for BRAIN research consultants. It runs on your own laptop, sends your alphas to BRAIN
 through the official API with your own account, and keeps every result. Nothing is ever submitted without you.
 
 ## Start (Windows)

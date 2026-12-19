@@ -92,12 +92,12 @@ BASE_SETTINGS = dict(
     simulationMode="FULL",
 )
 
-# SuperAlpha extras (official API doc lists both; defaults from WorldQuant's ace_lib).
+# SuperAlpha extras (official API doc lists both; defaults from ace_lib).
 SUPER_DEFAULTS = dict(selectionHandling="POSITIVE", selectionLimit=100)
 SUPER_SELECTION_HANDLING = ["POSITIVE"]      # OPTIONS /simulations replaces this once signed in
-SUPER_TO_RANGE = (0.02, 0.40)                # SuperAlpha turnover gate: 2% <= TO < 40% (BRAIN docs)
+SUPER_TO_RANGE = (0.02, 0.40)                # SuperAlpha turnover gate: 2% <= TO < 40% 
 DAILY_SUPER_SUBMIT_LIMIT = 1
-SUPER_MIN_SUBMISSIONS = 100                  # BRAIN docs: SuperAlpha access after 100 submitted alphas
+SUPER_MIN_SUBMISSIONS = 100                  # SuperAlpha access after 100 submitted alphas
 
 # ---------------------------------------------------------------------------
 # Local gates (consultant). The platform's own checks (is.checks) are the
