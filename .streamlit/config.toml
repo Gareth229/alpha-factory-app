@@ -1,0 +1,34 @@
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[server]
+enableStaticServing = true
+headless = false
+port = 8501
+address = "localhost"
+
+[theme]
+base = "dark"
+primaryColor = "#5B8FD1"
+backgroundColor = "#081426"
+secondaryBackgroundColor = "#132A47"
+textColor = "#E6EDF7"
+linkColor = "#7FA9DE"
+borderColor = "#1C3150"
+dataframeBorderColor = "#1C3150"
+dataframeHeaderBackgroundColor = "#0E1D33"
+baseRadius = "10px"
+buttonRadius = "8px"
+font = "Inter, 'Segoe UI Variable', 'Segoe UI', sans-serif"
+codeFont = "'JetBrains Mono', Consolas, monospace"
+greenColor = "#4FBF8F"
+redColor = "#E57373"
+blueColor = "#5B8FD1"
+chartCategoricalColors = ["#5B8FD1", "#9CC0EA", "#4FBF8F", "#E3AA4E", "#B48EDB", "#E57373"]
+
+[theme.sidebar]
+backgroundColor = "#0A1830"
+secondaryBackgroundColor = "#132A47"

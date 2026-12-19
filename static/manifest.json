@@ -1,0 +1,15 @@
+{
+  "name": "Streamlit Alpha Factory",
+  "short_name": "Alpha Factory",
+  "description": "BRAIN alpha research on your own laptop.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#081426",
+  "theme_color": "#081426",
+  "icons": [
+    {"src": "/app/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/app/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}
