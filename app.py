@@ -19,7 +19,7 @@ import streamlit.components.v1 as components
 
 from factory import (__version__, ai, analysis, desktop, feed, guide, library, market, phone, powerpool, robust,
                      keystore, share, spc, store, sweep, tagging, theme, updater)
-from factory import backup
+from factory import backup, nearpass
 from factory.brain import BrainClient, MockBrain, forget_credentials, load_credentials, parse_records
 from factory.config import (DATA_DIR, BASE_SETTINGS, DAILY_SUBMIT_LIMIT, DAILY_SUPER_SUBMIT_LIMIT, FALLBACK_OPTIONS, GOLD_DENY,
                             KNOWN_OPERATORS, LOOKBACKS, PLATFORM_URL, REGION_PRESETS, SIGN_FLIP_REGIONS,
@@ -2657,6 +2657,83 @@ def page_phone():
                    "as a shortcut, not install it. Use it on your own network, never public Wi-Fi. The first time, "
                    "Windows may ask whether Python can use the network: allow Private networks only.")
 
+def page_nearpass():
+    theme.page_title("Near passers", "Alphas one small fix away from submittable, the siblings that would clash once "
+                                     "one is submitted, and targeted tune sims.")
+    c = st.columns([1.2, 1.2, 1.2, 1.4])
+    cm = c[0].slider("Correlation margin", 0.0, 0.08, 0.03, 0.005, format="%.3f",
+                     help="Count prod/self corr as near if it's at most this much over 0.70 (0.03 → up to 0.73).")
+    rm = c[1].slider("Sharpe-type margin", 0.0, 0.25, 0.10, 0.01, format="%.2f",
+                     help="IS ladder, 2Y, Sharpe, fitness, sub-universe, regions: near if at most this share short "
+                          "(0.10 → 1.43 vs a 1.58 cutoff counts).")
+    regions = sorted({(r.get("settings") or {}).get("region") for r in store.list_alphas(["DONE"], limit=20000)} - {None})
+    reg = c[2].multiselect("Regions", regions, default=[], placeholder="All")
+    show_far = c[3].toggle("Show far misses too", False)
+    rows = [r for r in store.list_alphas(["DONE"], limit=20000)
+            if not reg or (r.get("settings") or {}).get("region") in reg]
+    items = nearpass.near_passers(rows, cm, rm, include_far=show_far)
+    if not items:
+        st.info("No near-passers with these margins. Widen the margins, or run Full check on more alphas: "
+                "correlation only appears after a check.", icon=":material/search_off:")
+        return
+    ids = [a["alpha_id"] for a in items]
+    corr = analysis.pnl_correlation(ids) if len(ids) > 1 else None
+    groups = nearpass.sibling_groups(items, corr)
+    best = nearpass.pick_best(items, groups)
+    lib = [x for x in store.get_library() if (x.get("status") or "ACTIVE") == "ACTIVE"]
+    pool = [x["id"] for x in lib if not reg or x.get("region") in reg]
+    pool += [r["alpha_id"] for r in store.list_alphas(["DONE"], limit=20000) if r.get("submitted") and r.get("alpha_id")]
+    twin = nearpass.max_corr_vs_pool(ids, sorted(set(pool)))
+
+    k = st.columns(4)
+    for i, t in enumerate(["Ready", "Near: 1 fix", "Needs check", "Near: 2 fixes"]):
+        k[i].metric(t, sum(a["tier"] == t for a in items))
+    st.caption("**Ready** = passes every check incl. correlation. **Needs check** = sim gates pass, correlation not "
+               "checked yet. **Near** = every blocker is within your margins. Groups (G1, G2…) are siblings whose PnL "
+               "moves together (local estimate): submit the ★ one first, the rest will likely fail self-correlation "
+               "after it.")
+    df = pd.DataFrame([{
+        "": "★" if a["alpha_id"] in best else "", "group": f"G{groups.get(a['alpha_id'])}", "tier": a["tier"],
+        "alpha": a["alpha_id"], "tag": a["tag"], "region": a["region"], "Sharpe": a["sharpe"], "Fitness": a["fitness"],
+        "blocking": a["blocking"] or "—", "watch (warnings)": a["watch"] or "—",
+        "closest submitted": (f"{twin[a['alpha_id']][0]:.2f} {twin[a['alpha_id']][1]}" if a["alpha_id"] in twin else "—"),
+        "paperwork": ", ".join(a["paperwork"]) or "—"} for a in items])
+    st.dataframe(df, hide_index=True, width="stretch", height=min(42 + 35 * len(df), 560))
+
+    theme.section("Tune one")
+    pick = st.selectbox("Alpha", ids, format_func=lambda i: next(
+        f"{a['tier']} · {a['alpha_id']} · {a['tag'] or ''} · {a['blocking'] or 'no blockers'}" for a in items
+        if a["alpha_id"] == i))
+    a = next(x for x in items if x["alpha_id"] == pick)
+    row = store.find_by_alpha_id(pick)
+    for f in a["fixes"]:
+        st.markdown(f"- {f}")
+    if a["pending"]:
+        st.info(f"{', '.join(a['pending'])} still pending: open it on Results and press **Full check**.")
+    if row:
+        tv = nearpass.tune_variants(row, a)
+        if tv:
+            st.dataframe(pd.DataFrame([{"sim": v["suffix"], "why": v["why"]} for v in tv]), hide_index=True,
+                         width="stretch")
+            if st.button(f"Queue these {len(tv)} tune sims", type="primary", key=f"np_tune_{pick}",
+                         icon=":material/tune:"):
+                its = [{"expression": row["expression"], "settings": v["settings"],
+                        "tag": (row.get("tag") or pick) + "-" + v["suffix"], "mechanism": "near-pass tune",
+                        "rationale": v["why"]} for v in tv]
+                made, dup, _ = enqueue(its, (row.get("batch") or "near") + "-tune", False, "nearpass")
+                st.success(f"Queued {made} ({dup} already simulated) in batch '{(row.get('batch') or 'near')}-tune'.")
+        st.caption("Overfitting guard: a tune that clears a gate by a hair often fails out of sample. Prefer a "
+                   "variant that passes with room to spare, and keep the economic idea unchanged.")
+    theme.section("Send to Claude")
+    st.code(nearpass.to_text(items, groups, best), language=None)
+    if load_token() and st.button("Push this list to the Claude link", key="np_push", icon=":material/north_east:"):
+        try:
+            gh_repo().put_file("outbox/nearpass.txt", nearpass.to_text(items, groups, best), "near-passers")
+            st.success("Pushed to outbox/nearpass.txt.")
+        except Exception as e:  # noqa: BLE001
+            st.error(str(e))
+
+
 SERVER_CMD = "curl -fsSL https://raw.githubusercontent.com/Gareth229/alpha-factory-app/main/server/install.sh | bash"
 
 
@@ -2730,7 +2807,7 @@ PAGES = {
     "Ask AI": page_ai, "AI settings": page_ai_settings,
     "Template sweep": page_sweep, "Appearance": page_appearance, "PowerPool": page_powerpool, "Insights": page_insights,
     "SPC": page_spc, "BRAIN feed": page_feed, "Guide": page_guide, "Setup": page_setup, "Share": page_share,
-    "Phone": page_phone, "Cloud server": page_server,
+    "Phone": page_phone, "Cloud server": page_server, "Near passers": page_nearpass,
 }
 NAV = [  # left rail: (group, [(page, icon, label)])
     ("Research", [("Start", ":material/home:", "Home"), ("Factory", ":material/science:", "Factory"),
@@ -2738,6 +2815,7 @@ NAV = [  # left rail: (group, [(page, icon, label)])
                   ("PowerPool", ":material/bolt:", "PowerPool"),
                   ("Import from Claude", ":material/content_paste:", "Import"), ("Run", ":material/play_circle:", "Run"),
                   ("Results", ":material/monitoring:", "Results"),
+                  ("Near passers", ":material/target:", "Near passers"),
                   ("Insights", ":material/insights:", "Insights")]),
     ("Combine and submit", [("SuperAlpha", ":material/join_inner:", "SuperAlpha"),
                             ("Submit", ":material/task_alt:", "Submit")]),

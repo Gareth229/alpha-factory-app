@@ -340,6 +340,19 @@ class SyncService:
             if row and checks:
                 store.update_alpha(row["id"], checks=checks, path=self.db)
             return {"ok": not res.get("_error"), "checks": checks, "correlations": corr, "error": res.get("_error")}
+        if c == "near_passers":
+            from . import analysis, nearpass
+            rows = store.list_alphas(["DONE"], limit=20000, path=self.db)
+            if cmd.get("region"):
+                rows = [r for r in rows if (r.get("settings") or {}).get("region") == cmd["region"]]
+            items = nearpass.near_passers(rows, float(cmd.get("corr_margin", 0.03)), float(cmd.get("rel_margin", 0.10)),
+                                          include_far=bool(cmd.get("include_far")))
+            ids = [a["alpha_id"] for a in items]
+            corr = analysis.pnl_correlation(ids) if len(ids) > 1 else None
+            groups = nearpass.sibling_groups(items, corr)
+            best = nearpass.pick_best(items, groups)
+            repo.put_file("outbox/nearpass.txt", nearpass.to_text(items, groups, best), "near-passers")
+            return {"ok": True, "rows": len(items), "path": "outbox/nearpass.txt"}
         if c == "describe":
             # fill the description fields BRAIN requires before submission (SuperAlphas need 100+ chars for both)
             body = {}
