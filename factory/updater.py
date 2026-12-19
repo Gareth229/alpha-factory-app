@@ -22,8 +22,9 @@ from . import store
 from .config import APP_DIR
 
 KV_KEY = "auto_update"          # {"on": bool, "last_check": ts, "latest": "x.y.z", "error": str}
-CHECK_EVERY = 6 * 3600
-FIRST_CHECK_AFTER = 90
+CHECK_EVERY = 15 * 60            # v3.7.2: was 6 h; the user doesn't want to press Update
+FIRST_CHECK_AFTER = 60
+WAKE = threading.Event()        # nudge(): check now instead of waiting for the next interval
 RESTART = threading.Event()     # the runner exits at its next safe point when this is set
 
 
@@ -130,7 +131,8 @@ class AutoUpdater:
                     self.install(get_source(), newer, worker_alive)
             except Exception as e:  # noqa: BLE001
                 store.log(f"Auto-update check failed: {e}", "WARN")
-            time.sleep(CHECK_EVERY)
+            WAKE.wait(CHECK_EVERY)
+            WAKE.clear()
 
     def install(self, src, version: str, worker_alive) -> None:
         from .sync import apply_update
@@ -146,3 +148,8 @@ class AutoUpdater:
 
 
 AUTO = AutoUpdater()
+
+
+def nudge() -> None:
+    """Ask the background updater to check right away (e.g. after the Claude link sees new commits)."""
+    WAKE.set()

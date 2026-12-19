@@ -207,6 +207,43 @@ def precheck(expr: str, region: str, op_cap: int | None, field_cap: int | None):
 
 
 def enqueue(items: list[dict], batch: str, twins: bool, source: str) -> tuple[int, int, int]:
+    with st.spinner(f"Adding {len(items)} alpha(s) to the queue..."):
+        created, dupes, tw = _enqueue(items, batch, twins, source)
+    queued_notice(created, dupes, tw, batch)
+    return created, dupes, tw
+
+
+def queued_notice(created: int, dupes: int, tw: int, batch: str) -> None:
+    """Clear, lasting confirmation after any Queue button: toast now, banner on every page for a minute."""
+    if created or tw:
+        text = f"✅ Queued {created} alpha(s)" + (f" + {tw} twin(s)" if tw else "") + f" in batch **{batch}**."
+        if dupes:
+            text += f" {dupes} already simulated before were skipped."
+        st.toast(f"Queued {created + tw} in {batch}", icon=":material/check_circle:")
+        kind = "success"
+    else:
+        text = (f"Nothing new was queued: all {dupes} alpha(s) were already simulated before. "
+                "Their results are on **Results**.")
+        st.toast("Nothing new: already simulated", icon=":material/info:")
+        kind = "warning"
+    st.session_state["flash"] = {"text": text, "kind": kind, "t": time.time(), "batch": batch}
+
+
+def flash_banner() -> None:
+    f = st.session_state.get("flash")
+    if not f or time.time() - f["t"] > 90:
+        return
+    with st.container(border=True):
+        c = st.columns([5, 1.1, 0.9])
+        (c[0].success if f["kind"] == "success" else c[0].warning)(f["text"])
+        c[1].button("Open Run", key="flash_run", on_click=go, args=("Run",), type="primary", width="stretch",
+                    icon=":material/play_circle:")
+        if c[2].button("Dismiss", key="flash_x", width="stretch"):
+            st.session_state.pop("flash", None)
+            st.rerun()
+
+
+def _enqueue(items: list[dict], batch: str, twins: bool, source: str) -> tuple[int, int, int]:
     created = dupes = tw = 0
     for it in items:
         rid, new = store.add_alpha(it["expression"], it["settings"], tag=it.get("tag", ""), batch=batch,
@@ -833,6 +870,7 @@ def page_super():
             ss.update(selectionHandling=sel_h, selectionLimit=int(sel_lim))
             _, new = store.add_alpha(combo.strip(), ss, tag=tag, batch=batch, mechanism="superalpha",
                                      rationale=idea, source="super", kind="SUPER", selection=selection.strip())
+            queued_notice(int(new), int(not new), 0, batch)
             st.success("Queued. Press Start on **Run** (SuperAlphas run one per request)." if new
                        else "This exact SuperAlpha was already simulated or queued.")
         if b[1].button("Ask Claude to design some", icon=":material/auto_awesome:",
@@ -1218,7 +1256,7 @@ def detail(row: dict):
         rid, new = store.add_alpha(sign_flip(row["expression"]), s, tag=(row.get("tag") or f"r{row['id']}") + "-flip",
                                    batch=row.get("batch") or "", mechanism=row.get("mechanism") or "",
                                    rationale="Sign-flip twin", source="results", twin_of=row["id"])
-        st.toast("Twin queued" if new else "Twin already simulated (cache hit)")
+        queued_notice(int(new), int(not new), 0, row.get("batch") or "")
     if a[2].button("Full check (correlations)", disabled=not aid, help="Can take several minutes."):
         with st.spinner("BRAIN is running the submission check..."):
             res = client().check(aid, max_wait=600)
@@ -1246,7 +1284,7 @@ def detail(row: dict):
                                      mechanism=row.get("mechanism") or "", rationale=row.get("rationale") or "",
                                      source="edit", kind=row.get("kind") or "REGULAR", selection=new_sel,
                                      labels=row.get("labels") or "")
-            st.toast("Queued" if new else "Identical alpha already simulated")
+            queued_notice(int(new), int(not new), 0, row.get("batch") or "")
 
     if not sup and row["status"] == "DONE":
         rv = robust.robustness_variants(row["expression"], s)
@@ -1457,7 +1495,7 @@ def update_panel() -> None:
     latest = us.get("latest") or "—"
     c[1].metric("Newest", latest)
     on = c[2].toggle("Install updates automatically", us.get("on", True), key="au_on",
-                     help="Checks every 6 hours. A new version installs and restarts the app by itself; running "
+                     help="Checks every 15 minutes. A new version installs and restarts the app by itself; running "
                           "sims resume after the restart.")
     if on != us.get("on", True):
         updater.set_on(on)
@@ -2879,5 +2917,6 @@ with st.container(key="topbar"):
     with c_guide.popover("Guide", icon=":material/menu_book:", width="stretch"):
         st.markdown(HELP.get(page, ""))
 
+flash_banner()
 PAGES[page]()
 theme.footer(__version__)

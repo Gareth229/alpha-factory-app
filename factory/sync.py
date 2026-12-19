@@ -565,6 +565,13 @@ class SyncService:
                          "in_flight": len(getattr(w, "_flights", []) or []), "max_slots": getattr(w.cfg, "slots", None),
                          "learned_cap": store.kv_get("slot_cap", None, path=self.db)}}
         try:
+            from . import updater
+            us = updater.settings()
+            st["auto_update"] = {"on": us.get("on", True), "latest": us.get("latest"), "error": us.get("error"),
+                                 "last_check": us.get("last_check")}
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             from .library import PULL
             st["library"] = {"running": PULL.alive(), "message": PULL.state.get("message")}
         except Exception:  # noqa: BLE001

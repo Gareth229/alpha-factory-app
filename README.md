@@ -15,7 +15,7 @@ through the official API with your own account, and keeps every result. Nothing 
 
 macOS or Linux: run `./start.sh` (needs Python 3.10+).
 
-**Updates install themselves** (checked every 6 hours; your data, queue and settings are kept).
+**Updates install themselves** (checked every 15 minutes; your data, queue and settings are kept).
 
 ## Phone and 24/7 server
 

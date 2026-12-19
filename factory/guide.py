@@ -13,7 +13,7 @@ GUIDE: list[tuple[str, str]] = [
 4. An **Alpha Factory** icon appears on your desktop and in the Start menu. From then on, double-click it: it starts
    the engine (minimised) and opens the app in its own window, like any desktop program.
 
-**Updates** install themselves: every copy checks for a new version every 6 hours, installs it and restarts, keeping
+**Updates** install themselves: every copy checks for a new version every 15 minutes, installs it and restarts, keeping
 your queue, results and settings (running sims resume). Switch this off or update by hand under System → Setup →
 App updates.
 """),
