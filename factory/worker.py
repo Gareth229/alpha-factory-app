@@ -168,7 +168,7 @@ class Worker:
                     if updater.RESTART.is_set():
                         # Safe point: every running sim's BRAIN link is saved and resumes after the restart.
                         self._log("Restarting to finish an app update. Running sims resume after the restart.")
-                        updater.restart_now()
+                        updater.restart_now(resume=True)
                     time.sleep(1.0)
                 except BrainError as e:
                     if "Network error" not in str(e):

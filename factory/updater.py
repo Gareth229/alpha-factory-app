@@ -89,8 +89,41 @@ def set_on(on: bool, path=None) -> None:
     store.kv_set(KV_KEY, s, path=path)
 
 
-def restart_now() -> None:
-    os._exit(3)                 # start.bat / start.sh relaunch on exit code 3
+RESUME_KEY = "resume_runner"    # set before an update restart when the runner was running
+RESUME_WITHIN = 3 * 3600        # a flag older than this is ignored (the app was closed for a long time)
+
+
+def restart_now(resume: bool = False) -> None:
+    """Exit with code 3 so start.bat / start.sh relaunch the app. resume=True: the runner was running, so the
+    relaunched app starts it again by itself (in-flight sims resume from their saved BRAIN links, then the queue)."""
+    if resume:
+        try:
+            store.kv_set(RESUME_KEY, time.time())
+        except Exception:  # noqa: BLE001
+            pass
+    os._exit(3)
+
+
+def take_resume_flag(now: float | None = None, path=None) -> bool:
+    """True once after an update restart that interrupted a running runner; clears the flag.
+
+    Also True when sims were left RUNNING and an update was installed in the last 30 minutes: versions before
+    3.7.4 restarted without setting the flag, so the first update into 3.7.4 is caught this way."""
+    now = now or time.time()
+    ts = store.kv_get(RESUME_KEY, 0, path=path) or 0
+    if ts:
+        store.kv_set(RESUME_KEY, 0, path=path)
+        if now - float(ts) < RESUME_WITHIN:
+            return True
+    try:
+        if not store.list_alphas(["RUNNING"], path=path):
+            return False
+        with store.connect(path) as con:
+            hit = con.execute("SELECT 1 FROM events WHERE ts > ? AND (msg LIKE 'Auto-update to %' "
+                              "OR msg LIKE 'Restarting to finish an app update%') LIMIT 1", (now - 1800,)).fetchone()
+        return bool(hit)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 class AutoUpdater:
@@ -136,6 +169,7 @@ class AutoUpdater:
 
     def install(self, src, version: str, worker_alive) -> None:
         from .sync import apply_update
+        was_running = bool(worker_alive())
         msg = apply_update(src)
         store.log(f"Auto-update to {version}: {msg} Restarting.", "INFO")
         if worker_alive():
@@ -144,7 +178,7 @@ class AutoUpdater:
                 time.sleep(2)
                 if not worker_alive():
                     break
-        restart_now()
+        restart_now(resume=was_running)
 
 
 AUTO = AutoUpdater()

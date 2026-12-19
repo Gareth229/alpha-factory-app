@@ -1,2 +1,2 @@
 """Alpha Factory: local BRAIN simulation engine."""
-__version__ = "3.7.3"
+__version__ = "3.7.4"

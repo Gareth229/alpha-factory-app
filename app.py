@@ -92,6 +92,13 @@ def runtime() -> dict:
     if mode == "real":
         updater.AUTO.start(lambda: update_source(), __version__, lambda: rt["worker"].alive())
         threading.Thread(target=desktop.ensure_once, name="desktop-icon", daemon=True).start()
+        if updater.take_resume_flag():
+            # v3.7.4: an update restarted the app while the runner was running: start it again by itself.
+            def _resume():
+                time.sleep(5)
+                store.log("App restarted after an update: starting the runner again (running sims resume first).")
+                rt["worker"].start()
+            threading.Thread(target=_resume, name="resume-runner", daemon=True).start()
     return rt
 
 
@@ -1518,7 +1525,7 @@ def update_panel() -> None:
                 msg = apply_update(src)
             st.success(msg + " Restarting in 3 seconds; the page reconnects by itself.")
             time.sleep(3)
-            updater.restart_now()
+            updater.restart_now(resume=RT["worker"].alive())
         if worker().alive():
             st.caption("Safe while sims are running: each sim's BRAIN link is saved and resumes after the restart.")
     elif us.get("latest"):
@@ -2892,7 +2899,7 @@ def page_server():
                 try:
                     st.success(backup.restore_backup(up.getvalue()) + " Restarting...")
                     time.sleep(2)
-                    updater.restart_now()
+                    updater.restart_now(resume=RT["worker"].alive())
                 except Exception as e:  # noqa: BLE001
                     st.error(str(e))
     st.warning("**Run one engine for Claude's batches.** Once the server's **Claude link** is set up, switch **Sync "
