@@ -1203,6 +1203,7 @@ def _add_label(row_id: int) -> None:
 
 
 def detail(row: dict):
+    st.session_state["ai_focus"] = {"row": row.get("id"), "page": st.session_state.get("page")}
     st.divider()
     m, s = row.get("metrics") or {}, row.get("settings") or {}
     aid = row.get("alpha_id")
@@ -1944,6 +1945,71 @@ def ai_send(prompt: str) -> None:
     except ai.AIError as e:
         reply = f"⚠️ {e}"
     msgs.append({"role": "assistant", "content": reply})
+
+
+def quick_context(page: str, use_alpha: bool, use_results: bool, use_pool: bool) -> str:
+    """What the Ask AI button sends: the app guide, this page's help, the alpha open on this page, results, pool."""
+    from factory import guide
+    parts = ["How the app works (answer app questions from this):\n" +
+             "\n\n".join(f"## {t}\n{m}" for t, m in guide.GUIDE),
+             f"The user is on the page: {page}\n{HELP.get(page, '')}"]
+    foc = st.session_state.get("ai_focus_last") or {}
+    if use_alpha and foc.get("row") and foc.get("page") == page:
+        r = store.get_alpha(int(foc["row"]))
+        if r:
+            parts.append("The alpha open on this page (metrics, settings, failing checks):\n" + to_claude([r], r.get("batch") or ""))
+    extra = ai_context(use_results, use_pool)
+    if extra:
+        parts.append(extra)
+    return "\n\n".join(parts)
+
+
+@st.dialog("Ask AI", width="large")
+def quick_ask(page: str) -> None:
+    s = ai.get_settings()
+    prov = ai.PROVIDERS.get(s.get("provider"))
+    if not prov or (not ai.get_key(prov.id) and prov.id != "custom") or not s.get("model"):
+        st.warning("Connect an AI first: add a key and pick a model in **AI settings** (free options are listed there).")
+        if st.button("Open AI settings", icon=":material/key:"):
+            st.session_state["page"] = "AI settings"
+            st.rerun()
+        return
+    st.caption(f"Ask anything: how to use a page, why an alpha fails, ideas for a dataset, or a general question. "
+               f"Using {prov.name} · {s.get('model')}.")
+    foc = st.session_state.get("ai_focus_last") or {}
+    has_alpha = bool(foc.get("row")) and foc.get("page") == page
+    q = st.text_area("Your question", key="qa_q", height=110, label_visibility="collapsed",
+                     placeholder="e.g. Why does this alpha fail the IS ladder, and what one change should I test?")
+    c = st.columns(3)
+    use_alpha = c[0].checkbox("Include the open alpha", value=has_alpha, disabled=not has_alpha, key="qa_alpha",
+                              help="The alpha you clicked on this page: metrics, settings and failing checks.")
+    use_res = c[1].checkbox("Latest results", value=False, key="qa_res")
+    use_pool = c[2].checkbox("My submitted pool", value=False, key="qa_pool",
+                             help="Needs a library pull (My BRAIN). Adds the pool summary.")
+    if st.button("Ask", type="primary", icon=":material/auto_awesome:", disabled=not (q or "").strip()):
+        msgs = st.session_state.setdefault("qa_msgs", [])
+        msgs.append({"role": "user", "content": q.strip()})
+        with st.spinner("Thinking..."):
+            try:
+                reply = ai.chat(msgs[-8:], context=quick_context(page, use_alpha, use_res, use_pool))
+            except ai.AIError as e:
+                reply = f"⚠️ {e}"
+        msgs.append({"role": "assistant", "content": reply})
+    msgs = st.session_state.get("qa_msgs", [])
+    for m in reversed(msgs[-6:]):
+        with st.container(border=True):
+            st.caption("You" if m["role"] == "user" else "AI")
+            st.markdown(m["content"])
+    if msgs:
+        b = st.columns(2)
+        if b[0].button("Clear", icon=":material/delete_sweep:", width="stretch"):
+            st.session_state["qa_msgs"] = []
+            st.rerun(scope="fragment")
+        if b[1].button("Continue on the Ask AI page", icon=":material/open_in_new:", width="stretch"):
+            st.session_state.setdefault("ai_msgs", []).extend(msgs)
+            st.session_state["qa_msgs"] = []
+            st.session_state["page"] = "Ask AI"
+            st.rerun()
 
 
 def prompt_bar(container) -> None:
@@ -2887,8 +2953,14 @@ with st.sidebar:
     st.markdown(f'<div class="af-rail-foot">{theme.APP_NAME} · v{__version__}<br>{theme.ATTRIBUTION}</div>',
                 unsafe_allow_html=True)
 
+# the alpha a page opened on the previous run (detail() sets ai_focus); the Ask AI button reads it
+st.session_state["ai_focus_last"] = st.session_state.pop("ai_focus", None)
+
 with st.container(key="topbar"):
-    c_brand, c_prompt, c_more, c_guide = st.columns([2.3, 5.0, 1.45, 1.2], vertical_alignment="center", gap="small")
+    c_brand, c_prompt, c_ask, c_more, c_guide = st.columns([2.3, 4.2, 1.2, 1.45, 1.2], vertical_alignment="center", gap="small")
+    if c_ask.button("Ask AI", icon=":material/auto_awesome:", type="primary", width="stretch", key="qa_open",
+                    help="Ask any question without leaving this page. It sees this page and the alpha you opened."):
+        quick_ask(page)
     c_brand.markdown(theme.brand(), unsafe_allow_html=True)
     if page != "Ask AI":
         prompt_bar(c_prompt)
