@@ -1582,6 +1582,39 @@ def _sweep_load(region: str, s: dict, ds: str, key: str) -> list[dict]:
     return fl
 
 
+def _sweep_fixed_fields(expr: str, blanks: list[str], region: str, s: dict) -> set[str]:
+    """Fields typed into the template itself (not blanks). Looks up any that aren't loaded yet on BRAIN
+    (search, no sims) so the pre-check knows them. Returns the ones BRAIN still doesn't know, which are
+    shown as a warning but don't block the sweep."""
+    from factory.config import GROUPING_FIELDS
+    fixed = [f for f in analyze(sweep.fill(expr, {b: "1" for b in blanks})).fields
+             if f.lower() not in GROUPING_FIELDS and f not in blanks]
+    if not fixed:
+        return set()
+    idx = store.field_index(region)
+    todo = [f for f in fixed if f not in idx]
+    for f in todo:
+        key = f"sw_lookup_{region}_{s.get('universe')}_{f}"
+        if key in st.session_state:
+            continue
+        st.session_state[key] = True
+        try:
+            hits = [h for h in client().data_fields(region, s["universe"], s["delay"], search=f) if h.get("id") == f]
+            if hits:
+                store.upsert_fields(region, s["universe"], s["delay"], hits)
+        except Exception:  # noqa: BLE001
+            pass
+    idx = store.field_index(region)
+    left = {f for f in fixed if f not in idx}
+    if left:
+        st.warning("These fields typed in your template aren't in BRAIN's field list for "
+                   f"{region} {s.get('universe')} D{s.get('delay')}: " + ", ".join(f"`{f}`" for f in sorted(left))
+                   + ". The alphas are still built, but check the spelling: BRAIN will reject them if the name is wrong.")
+    elif todo:
+        st.caption(f"Found the {len(todo)} field(s) typed in your template on BRAIN: " + ", ".join(f"`{f}`" for f in todo) + ".")
+    return left
+
+
 def page_sweep():
     theme.page_title("Template sweep", "Paste one alpha, leave blanks, and test it with every field of a dataset.")
     st.markdown('<div class="af-muted">Write <b>x</b> where a field should go (add <b>y</b> and <b>z</b> for more '
@@ -1676,6 +1709,7 @@ def page_sweep():
         st.warning("The **Queue** and **Queue and run** buttons appear here once every blank has fields. Still needed: "
                    + "; ".join(missing or ["a dataset for every blank"]) + ".")
         return
+    unresolved = _sweep_fixed_fields(expr, blanks, region, s)
     theme.section("4 · How many to simulate")
     c = st.columns([1.3, 1.6])
     n_want = c[0].number_input("How many to simulate", 1, 2000, 50, 10, key="sw_n",
@@ -1686,9 +1720,10 @@ def page_sweep():
 
     def _ok(e: str) -> bool:
         an = precheck(e, region, None, None)
-        if an.status == "ERROR" and len(why_bad) < 3:
-            why_bad.append(f"`{e[:90]}`: {'; '.join(an.errors)[:160]}")
-        return an.status != "ERROR"
+        errs = [x for x in an.errors if not any(x.startswith(f + ":") for f in unresolved)]
+        if errs and len(why_bad) < 3:
+            why_bad.append(f"`{e[:90]}`: {'; '.join(errs)[:160]}")
+        return not errs
 
     res = sweep.pick(expr, choices, int(n_want), distinct=True,
                      skip=lambda e: store.alpha_hash(e, s) in known, ok=_ok)
