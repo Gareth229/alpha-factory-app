@@ -500,7 +500,7 @@ def idea_card() -> None:
     title, why, how = tipjar.idea_of_the_day()
     s = tip_state()
     with st.container(border=True):
-        st.markdown(f"💡 **Idea ya leo: {title}.** {why}")
+        st.markdown(f"💡 **Check this out: {title}.** {why}")
         st.caption(f"How you might express it: `{how}`")
         if not tipjar.is_supporter(s):
             c1, c2 = st.columns([5, 1.3], vertical_alignment="center")
@@ -531,7 +531,7 @@ def page_tip():
         with col.container(border=True):
             st.markdown(f"🛡️ **{t}**")
             st.caption(d)
-    with st.expander("Idea ya leo, and a few more"):
+    with st.expander("Look at some ideas"):
         for t, why, how in random.sample(tipjar.IDEAS, 5):
             st.markdown(f"**{t}.** {why}  \n<span class='af-muted'>`{how}`</span>", unsafe_allow_html=True)
 

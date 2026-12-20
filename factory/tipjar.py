@@ -40,7 +40,7 @@ SNOOZE_TIPPED_DAYS = 90    # "I've tipped" quiets reminders this long
 SAYINGS = [
     "Boss, uko na chai? Hii si ile ya traffic, hii ni ya developer. ☕",
     "Hakuna matata, hakuna paywall. Lakini chai kidogo haiumi mtu. ☕",
-    "Alpha imepita checks zote. Dreams anasema: pongezi! Na chai je? 😄",
+    "Alpha imepita checks zote. Dreams anasema: wagwan! Na chai je? 😄",
     "Sharpe yako iko juu kuliko bei ya unga. Tusherehekee na chai ya $2? ☕",
     "Mambo vipi? Factory imekufanyia kazi usiku mzima. Developer amekunywa maji tu. 💧",
     "Si lazima, si deni, si fine. Ni chai tu ya kusema asante. 🙏",
@@ -125,7 +125,7 @@ SAYINGS = [
     "Kwa wale wako diaspora: card link iko hapo pia. Chai ni global. 🌍☕",
     "Developer anasema: 'Ukinipea chai, nitakuongezea features.' 🛠️",
     "Hakuna stress. App iko yako, chai ni bonus. 🎁",
-    "Pongezi kwa research yako! Hiyo ni effort ya ukweli. ☕",
+    "Wagwan! Research yako ni moto! Hiyo ni effort ya ukweli. ☕",
     "Factory imemaliza batch. Developer anamaliza chai ya mwisho. Refill? ☕",
     "Wewe ni mmoja wa wale wachache wanaosoma hii message. Uko special. ✨",
     "Si kila siku tunauliza. Leo tu, kwa sababu umepata passers. 🎯",
@@ -154,7 +154,7 @@ THANKS = [
 ]
 
 # ---------------------------------------------------------------------------
-# "Idea ya leo": research ideas as concepts + operator shapes. Never field IDs or
+# "Check this out": research ideas as concepts + operator shapes. Never field IDs or
 # copied documentation, just public-domain economics and how one might express it.
 # ---------------------------------------------------------------------------
 IDEAS = [
