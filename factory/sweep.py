@@ -59,6 +59,28 @@ def filter_fields(fields: list[dict], types=("MATRIX", "VECTOR"), min_coverage: 
     return out
 
 
+def filter_report(fields: list[dict], types=("MATRIX", "VECTOR"), min_coverage: float = 0.0,
+                  search: str = "", exclude: str = "") -> dict:
+    """Why fields were dropped, for the page: counts by type, and dropped by type/coverage/search."""
+    rep = {"MATRIX": 0, "VECTOR": 0, "other": 0, "type": 0, "coverage": 0, "search": 0}
+    terms = [t.strip().lower() for t in search.split(",") if t.strip()]
+    bad = [t.strip().lower() for t in exclude.split(",") if t.strip()]
+    for f in fields:
+        typ = (f.get("type") or "MATRIX").upper()
+        rep[typ if typ in ("MATRIX", "VECTOR") else "other"] += 1
+        if typ not in types:
+            rep["type"] += 1
+            continue
+        cov = f.get("coverage")
+        if cov is not None and cov < min_coverage:
+            rep["coverage"] += 1
+            continue
+        text = f"{f['id']} {f.get('description') or ''}".lower()
+        if (terms and not any(t in text for t in terms)) or (bad and any(t in text for t in bad)):
+            rep["search"] += 1
+    return rep
+
+
 def expand(expr: str, choices: dict[str, list[str]], *, distinct: bool = True, cap: int = 200,
            seed: int = 7) -> tuple[list[tuple[str, dict[str, str]]], int]:
     """Every combination of choices for the blanks in `expr`.

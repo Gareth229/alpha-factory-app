@@ -1622,8 +1622,11 @@ def page_sweep():
                 c[0].text_input("Dataset ID", value=ds, disabled=True, key=f"sw_ds_view_{b}")
             else:
                 ds = c[0].text_input("Dataset ID", key=f"sw_ds_{b}", placeholder="a dataset ID")
-            types = c[1].multiselect("Field types", ["MATRIX", "VECTOR"], default=["MATRIX", "VECTOR"], key=f"sw_ty_{b}")
-            cov = c[2].slider("Min coverage", 0.0, 1.0, 0.5, 0.05, key=f"sw_cov_{b}")
+            types = c[1].multiselect("Field types", ["MATRIX", "VECTOR"], default=["MATRIX", "VECTOR"], key=f"sw_ty_{b}",
+                                     help="Both by default. The app reads each field's type itself: matrix fields go in "
+                                          "as they are, vector fields are wrapped in vec_avg first.")
+            cov = c[2].slider("Min coverage", 0.0, 1.0, 0.3, 0.05, key=f"sw_cov_{b}",
+                              help="Skips fields that cover less of the universe. Backfill fills the gaps.")
             back = c[3].selectbox("Backfill", [0, 20, 60, 120, 252], index=2, key=f"sw_bf_{b}",
                                   help="Wraps each field in ts_backfill(field, N) to fill gaps. 0 = off.")
             f1, f2 = st.columns(2)
@@ -1649,7 +1652,19 @@ def page_sweep():
             picked = sweep.filter_fields(fields, tuple(types), cov, search, excl)
             exprs = [sweep.field_expr(f, "vec_avg", back) for f in picked]
             choices[b] = exprs
-            st.caption(f"{len(picked)} of {len(fields)} fields match. Vector fields are averaged with vec_avg first.")
+            fr = sweep.filter_report(fields, tuple(types), cov, search, excl)
+            kinds = f"{fr['MATRIX']} matrix, {fr['VECTOR']} vector" + (f", {fr['other']} other (not usable)" if fr["other"] else "")
+            drops = [f"{fr['coverage']} below {cov:.0%} coverage" if fr["coverage"] else "",
+                     f"{fr['type']} of an unticked type" if fr["type"] - fr["other"] > 0 else "",
+                     f"{fr['search']} by the contains/skip words" if fr["search"] else ""]
+            drops = [d for d in drops if d]
+            line = (f"**{len(picked)} of {len(fields)} fields will be used** ({kinds}; vector fields are averaged "
+                    f"with vec_avg automatically).")
+            if drops:
+                line += " Left out: " + ", ".join(drops) + "."
+            (st.caption if picked else st.warning)(line + ("" if picked else " Lower Min coverage or clear the word filters."))
+            if not picked:
+                missing.append(f"blank **{b}**: no field of `{ds.strip()}` passes the filters")
             if picked:
                 with st.expander(f"See the {len(picked)} fields"):
                     st.dataframe(pd.DataFrame([{"field": f["id"], "type": f.get("type"), "coverage": f.get("coverage"),
@@ -1667,15 +1682,25 @@ def page_sweep():
                                help="The app picks this many new alphas by itself: no ticking needed.")
     batch = c[1].text_input("Batch name", f"sweep-{dt.datetime.now():%m%d-%H%M}", key="sw_batch")
     known = store.known_hashes()
+    why_bad: list[str] = []
+
+    def _ok(e: str) -> bool:
+        an = precheck(e, region, None, None)
+        if an.status == "ERROR" and len(why_bad) < 3:
+            why_bad.append(f"`{e[:90]}`: {'; '.join(an.errors)[:160]}")
+        return an.status != "ERROR"
+
     res = sweep.pick(expr, choices, int(n_want), distinct=True,
-                     skip=lambda e: store.alpha_hash(e, s) in known,
-                     ok=lambda e: precheck(e, region, None, None).status != "ERROR")
+                     skip=lambda e: store.alpha_hash(e, s) in known, ok=_ok)
     picked = res["picked"]
     if not picked:
         if res["known"]:
             st.info(f"Every combination has already been simulated ({res['known']}). Add a dataset or loosen the filters.")
+        elif res["bad"]:
+            st.warning(f"All {res['bad']} alphas fail the basic check, so none were built. Examples:\n\n"
+                       + "\n\n".join(f"- {w}" for w in why_bad) + "\n\nFix the template (or tell Claude what this says).")
         else:
-            st.info("No alphas to build. Loosen the field filters.")
+            st.info("No alphas to build. Lower Min coverage or clear the word filters in section 3.")
         return
     extra = []
     if res["known"]:
@@ -1685,6 +1710,9 @@ def page_sweep():
     short = f" Only {len(picked)} new ones exist." if len(picked) < int(n_want) else ""
     st.markdown(f"**{len(picked)} new alphas ready** from {res['total']:,} combinations"
                 + (f" ({'; '.join(extra)})" if extra else "") + f".{short}")
+    if why_bad:
+        with st.expander("Why some were skipped"):
+            st.markdown("\n".join(f"- {w}" for w in why_bad))
     st.caption("No field repeats inside an alpha, no expression twice, and every field is used once before any "
                "is used again. Press Queue again later to get the next set.")
     with st.expander(f"Preview the {len(picked)} alphas"):
