@@ -43,6 +43,8 @@ class InFlight:
     url: str
     row_ids: list[int]
     next_poll: float = 0.0
+    started: float = field(default_factory=time.time)
+    resumed: bool = False           # picked up from a saved link after a restart
 
 
 @dataclass
@@ -67,6 +69,8 @@ def sim_key(settings: dict, kind: str | None = "REGULAR") -> tuple:
 
 
 SLOT_PROBE_S = 180   # seconds between attempts to raise a learned concurrency cap by one
+RESUME_STALL_S = 20 * 60         # a resumed sim not finished 20 min after the restart is treated as lost
+FLIGHT_STALL_S = 2 * 3600         # any sim still unfinished after 2 h is treated as stuck
 
 
 def investability_metrics(is_: dict) -> dict:
@@ -211,7 +215,7 @@ class Worker:
             if r.get("sim_url"):
                 groups[r["sim_url"]].append(r["id"])
         for url, ids in groups.items():
-            self._flights.append(InFlight(url, ids))
+            self._flights.append(InFlight(url, ids, resumed=True))
         if groups:
             self._log(f"Resuming {sum(map(len, groups.values()))} sims that were running before the restart.")
 
@@ -254,7 +258,8 @@ class Worker:
             learned += 1
             store.kv_set("slot_cap", {"n": learned, "at": now}, path=self.db)
         limit = max(1, min(self.cfg.slots, learned) if learned else self.cfg.slots)
-        while len(self._flights) < limit:
+        # resumed sims don't hold back new ones: if BRAIN still counts them it refuses the POST (free) and we wait
+        while len([f for f in self._flights if not f.resumed]) < limit:
             queued = sorted(store.list_alphas(["QUEUED"], batch=self.cfg.batch_filter or None, limit=500,
                                               path=self.db), key=lambda r: r["id"])
             if not queued:
@@ -335,9 +340,31 @@ class Worker:
         self._rr_last = nxt
         return [r for r in queued if (r.get("batch") or "") == nxt] + [r for r in queued if (r.get("batch") or "") != nxt]
 
+    def _drop_stalled(self, fl: InFlight) -> None:
+        """A sim that never finishes (lost in a sign-in pause, or stuck on BRAIN) must not hold a slot forever:
+        requeue its rows once, and mark them ERROR if they already stalled before."""
+        self._flights.remove(fl)
+        why = "resumed sim never finished" if fl.resumed else "sim still unfinished after 2 h"
+        n_re = 0
+        counts = store.kv_get("stall_counts", {}, path=self.db) or {}
+        for rid in fl.row_ids:
+            counts[str(rid)] = int(counts.get(str(rid), 0)) + 1
+            if counts[str(rid)] >= 2:
+                store.update_alpha(rid, status="ERROR", error=f"stalled twice ({why}); skipped", path=self.db)
+            else:
+                store.update_alpha(rid, status="QUEUED", sim_url=None, progress=0,
+                                   error=f"stalled once ({why}); requeued", path=self.db)
+                n_re += 1
+        store.kv_set("stall_counts", counts, path=self.db)
+        self._log(f"Gave up waiting on {len(fl.row_ids)} sim(s): {why}. Requeued {n_re}; the queue carries on.",
+                  "WARN")
+
     def _poll_flights(self) -> None:
         now = time.time()
         for fl in list(self._flights):
+            if now - fl.started > (RESUME_STALL_S if fl.resumed else FLIGHT_STALL_S):
+                self._drop_stalled(fl)
+                continue
             if now < fl.next_poll:
                 continue
             pr = self.client.poll(fl.url)
