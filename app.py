@@ -1612,6 +1612,7 @@ def page_sweep():
     same = len(blanks) > 1 and st.toggle("Use the same dataset for every blank", value=False, key="sw_same",
                                          help="Off = mixed signals: each blank can come from a different dataset.")
     choices: dict[str, list[str]] = {}
+    missing: list[str] = []
     for i, b in enumerate(blanks):
         with st.container(border=True):
             st.markdown(f"**Blank `{b}`**")
@@ -1630,12 +1631,20 @@ def page_sweep():
                                    placeholder="e.g. eps, revision")
             excl = f2.text_input("Skip fields containing (optional)", key=f"sw_exc_{b}", placeholder="e.g. std, count")
             if not ds.strip():
-                st.caption("Enter a dataset ID.")
+                st.caption("Enter a dataset ID and press Enter.")
+                missing.append(f"blank **{b}** needs a dataset ID (type it and press Enter)")
                 continue
             try:
                 fields = _sweep_load(region, s, ds.strip(), b)
             except Exception as e:  # noqa: BLE001
-                st.error(f"Couldn't load fields for {ds}: {e}")
+                why = ("you're not signed in to BRAIN: sign in on **Connect** first" if not auth_info()
+                       else f"BRAIN said: {e}")
+                st.error(f"Couldn't load the fields of {ds.strip()}: {why}.")
+                missing.append(f"blank **{b}**: the fields of `{ds.strip()}` didn't load")
+                continue
+            if not fields:
+                st.warning(f"No fields found for `{ds.strip()}` in {region}. Check the dataset ID, region and universe.")
+                missing.append(f"blank **{b}**: `{ds.strip()}` has no fields in {region}")
                 continue
             picked = sweep.filter_fields(fields, tuple(types), cov, search, excl)
             exprs = [sweep.field_expr(f, "vec_avg", back) for f in picked]
@@ -1648,6 +1657,9 @@ def page_sweep():
                                                for f in picked]), hide_index=True, width="stretch", height=240)
 
     if len(choices) < len(blanks):
+        theme.section("4 · How many to simulate")
+        st.warning("The **Queue** and **Queue and run** buttons appear here once every blank has fields. Still needed: "
+                   + "; ".join(missing or ["a dataset for every blank"]) + ".")
         return
     theme.section("4 · How many to simulate")
     c = st.columns([1.3, 1.0, 1.6])
@@ -1686,6 +1698,8 @@ def page_sweep():
                      key="sw_go_q")
     go_run = b2.button(f"Queue {len(picked)} and run", disabled=not auth_info(), icon=":material/play_arrow:",
                        width="stretch", key="sw_go_run")
+    if not auth_info():
+        st.caption("**Queue and run** is greyed out until you sign in to BRAIN on **Connect**. Queue works without it.")
     twin_note = " Sign-flip twins are added in this region, so each alpha costs two sims." if region in SIGN_FLIP_REGIONS else ""
     st.caption(f"Each alpha is one simulation. Sims left today: {left}.{twin_note}")
     if go_q or go_run:
