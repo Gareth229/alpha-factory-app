@@ -10,6 +10,7 @@ import threading
 import os
 import re
 import statistics
+import random
 import time
 from html import escape as html_escape
 
@@ -19,7 +20,7 @@ import streamlit.components.v1 as components
 
 from factory import (__version__, ai, analysis, desktop, feed, guide, library, market, phone, powerpool, robust,
                      keystore, share, spc, store, sweep, tagging, theme, updater)
-from factory import backup, nearpass
+from factory import backup, nearpass, tipjar
 from factory.brain import BrainClient, MockBrain, forget_credentials, load_credentials, parse_records
 from factory.config import (DATA_DIR, BASE_SETTINGS, DAILY_SUBMIT_LIMIT, DAILY_SUPER_SUBMIT_LIMIT, FALLBACK_OPTIONS, GOLD_DENY,
                             KNOWN_OPERATORS, LOOKBACKS, PLATFORM_URL, REGION_PRESETS, SIGN_FLIP_REGIONS,
@@ -39,6 +40,8 @@ st.set_page_config(page_title=theme.APP_NAME, page_icon=":material/bubble_chart:
                    initial_sidebar_state="auto")
 store.init_db()
 keystore.ensure_backend()
+if tipjar.is_supporter(store.kv_get("tipjar", None) or {}):  # cosmetic thank-you themes
+    theme.THEMES.update(tipjar.SUPPORTER_THEMES)
 theme.inject(store.kv_get("theme", theme.DEFAULT_THEME), store.kv_get("theme_accent", "") or None)
 if store.kv_get("bg_market", True):
     market.ensure_background()
@@ -404,6 +407,125 @@ def go(page: str) -> None:
     st.session_state["page"] = page
 
 
+# ---------------------------------------------------------------------------
+# Chai kwa Dreams (v4.0): optional tips, never a lock
+# ---------------------------------------------------------------------------
+def tip_state() -> dict:
+    s = tipjar.state(store.kv_get)
+    if store.kv_get("tipjar", None) is None:
+        store.kv_set("tipjar", s)
+    return s
+
+
+def _tip_save(s: dict) -> None:
+    store.kv_set("tipjar", s)
+
+
+def _tip_amounts(key: str) -> tuple[int, int]:
+    usd = st.pills("Chai size", tipjar.AMOUNTS_USD, default=tipjar.DEFAULT_USD, key=key,
+                   format_func=lambda u: f"${u} · KES {tipjar.kes(u):,}") or tipjar.DEFAULT_USD
+    return usd, tipjar.kes(usd)
+
+
+def _tip_how(kes_amt: int) -> None:
+    c = tipjar.TIP_CONFIG
+    lines = []
+    if c.get("mpesa_till"):
+        lines.append(f"**M-Pesa → Lipa na M-Pesa → Buy Goods** · Till **{c['mpesa_till']}** · Amount **KES {kes_amt:,}**")
+    if c.get("mpesa_paybill"):
+        lines.append(f"**M-Pesa → Lipa na M-Pesa → Pay Bill** · Business **{c['mpesa_paybill']}** · "
+                     f"Account **{c.get('mpesa_account') or 'Dreams'}** · Amount **KES {kes_amt:,}**")
+    if c.get("mpesa_phone"):
+        lines.append(f"**M-Pesa → Send Money** · **{c['mpesa_phone']}** ({c.get('mpesa_name') or 'Dreams'}) · "
+                     f"Amount **KES {kes_amt:,}**")
+    if lines:
+        st.markdown("\n\n".join(lines))
+        st.caption(f"M-Pesa will show the name **{c.get('mpesa_name') or 'Dreams'}**. Amounts in dollars are approximate "
+                   f"(KES {tipjar.KES_PER_USD} per $).")
+    else:
+        st.info("The developer is setting up M-Pesa details. Check back soon. Asante for the thought! 🙏")
+    if c.get("card_url"):
+        st.link_button("Tip by card (outside Kenya)", c["card_url"], icon=":material/credit_card:")
+
+
+def _tip_done_button(key: str) -> None:
+    code = st.text_input("M-Pesa code (optional, stays on your computer)", key=f"{key}_code", placeholder="e.g. TLK3XXXXXX")
+    if st.button("Nimeshatuma · I've tipped", key=f"{key}_done", type="primary", icon=":material/favorite:"):
+        s = tip_state()
+        tipjar.mark_tipped(s)
+        if code.strip():
+            s["last_code"] = code.strip()[:20]
+        _tip_save(s)
+        theme.THEMES.update(tipjar.SUPPORTER_THEMES)
+        st.balloons()
+        st.success(random.choice(tipjar.THANKS) + " Two supporter themes are now on **Appearance**.")
+
+
+@st.dialog("Chai kwa Dreams ☕")
+def tip_dialog(reason: str = "") -> None:
+    if reason:
+        st.markdown(f"**{reason}**")
+    st.markdown(f"### {tipjar.saying()}")
+    st.caption("Totally optional. Every feature stays free and unlocked, tip or no tip.")
+    _, kes_amt = _tip_amounts("tipd_amt")
+    _tip_how(kes_amt)
+    _tip_done_button("tipd")
+    if st.button("Not now", key="tipd_later"):
+        _tip_save(tipjar.mark_not_now(tip_state()))
+        st.rerun()
+
+
+def maybe_tip_nudge(reason: str) -> None:
+    """Call only at good moments (something useful just happened). Shows at most once per session."""
+    if st.session_state.get("tip_nudged"):
+        return
+    s = tip_state()
+    if tipjar.should_remind(s, good_moment=True):
+        st.session_state["tip_nudged"] = True
+        _tip_save(tipjar.mark_prompted(s))
+        tip_dialog(reason)
+
+
+def idea_card() -> None:
+    title, why, how = tipjar.idea_of_the_day()
+    s = tip_state()
+    with st.container(border=True):
+        st.markdown(f"💡 **Idea ya leo: {title}.** {why}")
+        st.caption(f"How you might express it: `{how}`")
+        if not tipjar.is_supporter(s):
+            c1, c2 = st.columns([5, 1.3], vertical_alignment="center")
+            c1.caption(tipjar.SAYINGS[tipjar.today_index(len(tipjar.SAYINGS))])
+            c2.button("Chai ☕", key="idea_tip", on_click=go, args=("Tip",), width="stretch")
+
+
+def page_tip():
+    theme.page_title("Chai kwa Dreams ☕", "Alpha Factory is free, forever. If it saved you time, a small tip keeps it going.")
+    s = tip_state()
+    if tipjar.is_supporter(s):
+        st.success("⭐ **Supporter.** Asante sana! Your two supporter themes are on **Appearance**.")
+    st.markdown(f"#### {tipjar.saying()}")
+    st.markdown("One consultant in Nairobi built this app and keeps improving it. Tips pay for the server, the AI and "
+                "the coffee behind every update. **Nothing is ever locked:** every feature works the same with or "
+                "without a tip.")
+    theme.section("1 · Pick a size")
+    _, kes_amt = _tip_amounts("tipp_amt")
+    theme.section("2 · Send it")
+    _tip_how(kes_amt)
+    theme.section("3 · Tell the app (honour system)")
+    st.caption("This only switches on your Supporter badge and themes and quiets the reminders for 3 months. "
+               "Nothing is checked or sent anywhere.")
+    _tip_done_button("tipp")
+    theme.section("Our promises")
+    cols = st.columns(len(tipjar.PROMISES))
+    for col, (t, d) in zip(cols, tipjar.PROMISES):
+        with col.container(border=True):
+            st.markdown(f"🛡️ **{t}**")
+            st.caption(d)
+    with st.expander("Idea ya leo, and a few more"):
+        for t, why, how in random.sample(tipjar.IDEAS, 5):
+            st.markdown(f"**{t}.** {why}  \n<span class='af-muted'>`{how}`</span>", unsafe_allow_html=True)
+
+
 def page_start():
     setup_banner()
     update_banner()
@@ -429,6 +551,15 @@ def page_start():
     b3.button("Start a batch", width="stretch", icon=":material/science:", on_click=go, args=("Factory",))
     if not is_demo() and not auth_info():
         st.button("Sign in to BRAIN first", icon=":material/key:", on_click=go, args=("Connect",), type="tertiary")
+
+    idea_card()
+    ts_ = tip_state()
+    ms = tipjar.new_milestone(ts_, int(c.get("DONE", 0)))
+    if ms:
+        _tip_save(ts_)
+        st.balloons()
+        st.success(ms)
+        maybe_tip_nudge(ms)
 
     theme.section("Pipeline")
     orbs = [("01 · QUEUE", c.get("QUEUED", 0), "waiting", "Ideas lined up", "Built in Factory or pasted from Claude.", "Factory"),
@@ -2907,6 +3038,8 @@ def passed_refresh(n: int) -> str:
 
 
 def page_passed():
+    if st.session_state.get("tip_ready_n"):
+        maybe_tip_nudge(f"🎉 {st.session_state['tip_ready_n']} alpha(s) ready to submit. Kazi safi!")
     from factory import passed
     theme.page_title("Ready to submit", "Every finished alpha that passes all of BRAIN's submission checks and isn't "
                                         "submitted yet, in a suggested order. You submit by hand.")
@@ -2933,6 +3066,8 @@ def page_passed():
     def _table():
         rows = store.list_alphas(["DONE"], limit=20000)
         items = passed.ready(rows, _submitted_ids())
+        if items:
+            st.session_state["tip_ready_n"] = len(items)
         if not items:
             st.info("Nothing ready yet. Press Refresh to check new sim passers, or see Near passers for alphas one "
                     "fix away.", icon=":material/hourglass_empty:")
@@ -3121,7 +3256,7 @@ PAGES = {
     "Pool": page_pool, "Claude link": page_link, "Log": page_log,
     "Ask AI": page_ai, "AI settings": page_ai_settings,
     "Template sweep": page_sweep, "Appearance": page_appearance, "PowerPool": page_powerpool, "Insights": page_insights,
-    "SPC": page_spc, "BRAIN feed": page_feed, "Guide": page_guide, "Setup": page_setup, "Share": page_share,
+    "SPC": page_spc, "BRAIN feed": page_feed, "Guide": page_guide, "Setup": page_setup, "Share": page_share, "Tip": page_tip,
     "Phone": page_phone, "Cloud server": page_server, "Near passers": page_nearpass, "Ready to submit": page_passed,
 }
 NAV = [  # left rail: (group, [(page, icon, label)])
@@ -3140,7 +3275,8 @@ NAV = [  # left rail: (group, [(page, icon, label)])
     ("AI", [("Ask AI", ":material/auto_awesome:", "Ask AI"), ("AI settings", ":material/tune:", "AI settings"),
             ("Send to Claude", ":material/north_east:", "Send to Claude"),
             ("Claude link", ":material/sync_alt:", "Claude link")]),
-    ("Share", [("Share", ":material/ios_share:", "Share"), ("Guide", ":material/menu_book:", "Guide")]),
+    ("Share", [("Share", ":material/ios_share:", "Share"), ("Guide", ":material/menu_book:", "Guide"),
+               ("Tip", ":material/coffee:", "Chai kwa Dreams")]),
     ("System", [("Setup", ":material/checklist:", "Setup"), ("Connect", ":material/key:", "Connect"),
                 ("Phone", ":material/smartphone:", "Phone app"),
                 ("Cloud server", ":material/cloud:", "Cloud server"),
@@ -3162,7 +3298,8 @@ with st.sidebar:
             st.button(label, key=f"nav_{name}", icon=icon, width="stretch", on_click=go, args=(name,),
                       type="primary" if page == name else "secondary")
     st.markdown(f'<div class="af-rail-status">{theme.chips(status_items()[:4], align="start")}</div>', unsafe_allow_html=True)
-    st.markdown(f'<div class="af-rail-foot">{theme.APP_NAME} · v{__version__}<br>{theme.ATTRIBUTION}</div>',
+    _sup = "<br>⭐ Supporter" if tipjar.is_supporter(store.kv_get("tipjar", None) or {}) else "<br>☕ Chai kwa Dreams: see Share"
+    st.markdown(f'<div class="af-rail-foot">{theme.APP_NAME} · v{__version__}<br>{theme.ATTRIBUTION}{_sup}</div>',
                 unsafe_allow_html=True)
 
 # the alpha a page opened on the previous run (detail() sets ai_focus); the Ask AI button reads it
