@@ -93,14 +93,100 @@ RESUME_KEY = "resume_runner"    # set before an update restart when the runner w
 RESUME_WITHIN = 3 * 3600        # a flag older than this is ignored (the app was closed for a long time)
 
 
+SEEN_KEY = "ui_last_seen"       # v4.1: time of the last page interaction (any script run)
+CONFIG_TOML = APP_DIR / ".streamlit" / "config.toml"
+
+
+def mark_seen() -> None:
+    try:
+        store.kv_set(SEEN_KEY, time.time())
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def open_tabs() -> int:
+    """Browser tabs connected right now (Streamlit internals; 0 if unknown)."""
+    try:
+        from streamlit.runtime import get_instance
+        return int(get_instance()._session_mgr.num_active_sessions())
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def recently_used(within: float = 600, now: float | None = None) -> bool:
+    ts = store.kv_get(SEEN_KEY, 0) or 0
+    return (now or time.time()) - float(ts) < within
+
+
+def set_headless(on: bool, path=None) -> bool:
+    """Flip [server] headless in .streamlit/config.toml. headless=true: Streamlit opens no browser tab on start."""
+    path = path or CONFIG_TOML
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return False
+    out, done, in_server = [], False, False
+    for ln in lines:
+        t = ln.strip()
+        if t.startswith("["):
+            if in_server and not done:
+                out.append(f"headless = {'true' if on else 'false'}")
+                done = True
+            in_server = t == "[server]"
+        if in_server and t.replace(" ", "").startswith("headless="):
+            ln, done = f"headless = {'true' if on else 'false'}", True
+        out.append(ln)
+    if in_server and not done:
+        out.append(f"headless = {'true' if on else 'false'}")
+    path.write_text("\n".join(out) + "\n")
+    return True
+
+
+_RESTORE = r"""
+import socket, sys, time, pathlib
+p, port = pathlib.Path(sys.argv[1]), int(sys.argv[2])
+time.sleep(8)
+for _ in range(300):
+    try:
+        socket.create_connection(("127.0.0.1", port), 2).close(); time.sleep(5); break
+    except OSError:
+        time.sleep(2)
+t = p.read_text()
+p.write_text(t.replace("headless = true", "headless = false"))
+"""
+
+
+def _quiet_restart(port: int = 8501) -> None:
+    """The relaunched app opens no new tab; a helper turns tab-opening back on once the new server is up,
+    so the next manual start opens the browser as usual."""
+    import subprocess
+    import sys
+    if not set_headless(True):
+        return
+    kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "close_fds": True}
+    if os.name == "nt":
+        kw["creationflags"] = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    else:
+        kw["start_new_session"] = True
+    try:
+        subprocess.Popen([sys.executable, "-c", _RESTORE, str(CONFIG_TOML), str(port)], **kw)
+    except Exception:  # noqa: BLE001
+        set_headless(False)
+
+
 def restart_now(resume: bool = False) -> None:
     """Exit with code 3 so start.bat / start.sh relaunch the app. resume=True: the runner was running, so the
-    relaunched app starts it again by itself (in-flight sims resume from their saved BRAIN links, then the queue)."""
+    relaunched app starts it again by itself (in-flight sims resume from their saved BRAIN links, then the queue).
+
+    v4.1: no new browser tab pops up when a tab is already open (it reconnects by itself) or when the runner
+    doesn't need to resume. A tab opens only if sims must resume and no tab is open to run them."""
     if resume:
         try:
             store.kv_set(RESUME_KEY, time.time())
         except Exception:  # noqa: BLE001
             pass
+    if open_tabs() > 0 or recently_used(180) or not resume:
+        _quiet_restart()
     os._exit(3)
 
 
@@ -161,6 +247,10 @@ class AutoUpdater:
             try:
                 newer = self.check(get_source, current_version)
                 if newer and settings().get("on", True):
+                    for _ in range(120):          # v4.1: wait (up to 2 h) while someone is clicking around
+                        if not recently_used(600):
+                            break
+                        time.sleep(60)
                     self.install(get_source(), newer, worker_alive)
             except Exception as e:  # noqa: BLE001
                 store.log(f"Auto-update check failed: {e}", "WARN")

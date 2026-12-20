@@ -288,6 +288,34 @@ section[data-testid="stSidebar"] .stButton > button[kind="primary"]{
 @media (prefers-reduced-motion: reduce){ .st-key-qa_fab button{ animation:none } }
 @media (max-width: 700px){ .st-key-qa_fab{ right:16px; bottom:18px } }
 
+/* v4.1 tip buttons: gold-to-green pill that reads "Toa KES 20 ☕" */
+[class*="st-key-tipbtn_"] button{ border-radius:999px !important; min-height:2.7rem; font-weight:700; letter-spacing:.01em;
+  color:#1A1206 !important; border:1px solid rgba(255,230,160,.55) !important;
+  background: linear-gradient(100deg, #F7D774 0%, #E9A93A 45%, #3FB27F 100%) !important;
+  background-size: 180% 100% !important; animation: af-tip-sheen 6s ease-in-out infinite;
+  box-shadow: 0 10px 28px -12px rgba(233,169,58,.85), 0 0 0 4px rgba(247,215,116,.10) !important;
+  transition: transform .15s ease, box-shadow .15s ease; }
+[class*="st-key-tipbtn_"] button p{ color:#1A1206 !important; font-weight:700 !important; }
+[class*="st-key-tipbtn_"] button:hover{ transform: translateY(-2px); box-shadow: 0 16px 34px -12px rgba(233,169,58,1), 0 0 0 6px rgba(63,178,127,.14) !important; }
+@keyframes af-tip-sheen{ 0%,100%{ background-position:0% 50% } 50%{ background-position:100% 50% } }
+@media (prefers-reduced-motion: reduce){ [class*="st-key-tipbtn_"] button{ animation:none } }
+.st-key-tipstrip{ border-radius:16px; padding:.55rem .9rem !important; margin-bottom:1rem;
+  border:1px solid rgba(247,215,116,.28) !important;
+  background: linear-gradient(100deg, rgba(247,215,116,.10), rgba(63,178,127,.08) 60%, rgba(91,143,209,.08)) !important;
+  box-shadow: 0 14px 40px -26px rgba(233,169,58,.6); }
+
+/* v4.1 Toa chai page: large banknote art floating slowly over the market charts */
+[data-testid="stElementContainer"]:has(.af-note-bg){ height:0; margin:0; }
+.af-note-bg{ position:fixed; inset:-6% -4%; z-index:-1; pointer-events:none;
+  background: url("/app/static/toa_chai_note.svg") center 42% / cover no-repeat;
+  opacity:.20; filter: saturate(115%) drop-shadow(0 30px 60px rgba(0,0,0,.45));
+  -webkit-mask-image: radial-gradient(120% 90% at 55% 45%, #000 45%, transparent 85%);
+  mask-image: radial-gradient(120% 90% at 55% 45%, #000 45%, transparent 85%);
+  animation: af-note-float 26s ease-in-out infinite; }
+@keyframes af-note-float{ 0%,100%{ transform: translate3d(0,0,0) rotate(0deg) }
+  50%{ transform: translate3d(-14px,10px,0) rotate(-.6deg) } }
+@media (prefers-reduced-motion: reduce){ .af-note-bg{ animation:none } }
+
 /* floating header bar */
 .st-key-topbar{ border:1px solid var(--edge) !important; border-radius: 18px; padding: .55rem .8rem !important; margin-bottom: 1.6rem;
   background: linear-gradient(180deg, rgba(var(--panel-hi-rgb),.55), rgba(var(--panel-rgb),.45));

@@ -30,9 +30,10 @@ AMOUNTS_USD = [1, 2, 4, 8]
 DEFAULT_USD = 2
 KES_PER_USD = 129
 
-FIRST_DAYS = 15            # no reminder before this many days of use
-GAP_DAYS = 30              # at most one reminder pop-up per this many days
-SNOOZE_TIPPED_DAYS = 90    # "I've tipped" quiets reminders this long
+FIRST_DAYS = 3             # v4.1: no pop-up before this many days of use (was 15)
+GAP_DAYS = 7               # v4.1: at most one event pop-up a week besides Friday; other moments get a slim strip
+SNOOZE_TIPPED_DAYS = 7     # v4.1: "I've tipped" quiets pop-ups for a week (was 90)
+QUICK_KES = [5, 10, 20, 30, 50]  # one-tap amounts on pop-ups, matched to the moment
 
 # ---------------------------------------------------------------------------
 # 100+ sayings: Kenyan English with Swahili/Sheng, playful, never guilt-tripping.
@@ -380,3 +381,137 @@ def new_milestone(s: dict, sims_done: int) -> str:
             s["milestones"].append(n)
             hit = text
     return hit
+
+
+# ---------------------------------------------------------------------------
+# v4.1: moments. Each moment has its own amount (KES 5-50) and sayings that fit what just happened.
+# {n} = count, {sh} = Sharpe. The button under each reads "Toa KES <amount> ☕" and opens the Toa chai page.
+# ---------------------------------------------------------------------------
+MOMENTS = {
+    "batch_done": (10, [
+        "{n} sims zimeisha, hakuna jasho. Factory imefanya kazi, wewe ulikuwa unakunywa chai? 😂",
+        "Batch imeisha! {n} results fresh kama mandazi ya asubuhi. Toa kumi tu. ☕",
+        "{n} simulations done while you relaxed. Hiyo ni overtime ya bure. Kumi kwa developer? 😄",
+        "Results ziko tayari. Server haikulala, developer pia. KES 10 inatosha kusema asante. 🙏",
+        "Wagwan! {n} alphas zimetoka kwa oven. Chai ya kumi bob kwa baker? 🍞",
+    ]),
+    "best_sharpe": (50, [
+        "Sharpe {sh}! Hiyo ni rekodi yako mpya. Mbuzi ichinjwe... ama tuanze na chai ya 50? 🐐☕",
+        "New best Sharpe: {sh}. Kwa kweli wewe ni quant wa ukweli. Developer anasema hongera, chai je? 😎",
+        "Sharpe {sh} imeingia! Hata BRAIN imeshtuka. KES 50 ya kusherehekea? 🎉",
+        "Rekodi mpya, {sh}! Hii si bahati, ni kazi. Toa hamsini, tuendelee kupush. 🚀",
+        "Wagwan legend! Sharpe {sh}. Hiyo ni ya kuandika kwa CV. Chai ya hamsini kwa team? ☕",
+    ]),
+    "new_pass": (20, [
+        "{n} alpha zimepita sim gates zote! Kazi safi. KES 20 kwa developer? 😄",
+        "Imepita! {n} passer(s) fresh. Hata mama mboga angefurahi. Toa ishirini? 🥬",
+        "Green kila mahali: {n} alpha(s) zimepita. Ishirini bob ya chai, si mbaya? ☕",
+        "{n} new passer(s). Si kila siku! Sherehekea na chai ya 20. 🎊",
+    ]),
+    "ready": (30, [
+        "{n} alpha(s) ziko tayari ku-submit. Payday energy! Thelathini kwa developer? 💸",
+        "Ready to submit: {n}. Genius points zinakuja. KES 30 ya kusema asante? 🧠",
+        "{n} ziko kwa list ya submit. Hiyo ni progress ya ukweli. Toa thelathini, boss. ☕",
+    ]),
+    "milestone": (20, [
+        "{n} simulations jumla! Hiyo ni milestone. Ishirini ya chai kusherehekea? 🏁",
+        "Umefika {n} sims. Factory iko moto! KES 20 kwa fuel? 🔥",
+    ]),
+    "friday": (20, [
+        "Ni Ijumaa! Weekend iko karibu, na alphas zako ziko kazini. Toa chai ya 20? 🎉",
+        "Friday vibes 😎 Wiki imeisha poa? Chai ya Ijumaa kwa developer, any amount inakaribishwa.",
+        "TGIF! Wiki nzima factory imekuchapia kazi. Ishirini tu, ama zaidi kama roho inasema. ☕",
+        "Ijumaa ni ya kusherehekea. Mtu wa chai yuko hapa, ukona chai? 😂",
+        "Weekend loading... ⏳ Kabla uende, chai ya Ijumaa kwa Dreams? Any amount is welcome.",
+    ]),
+    "browse": (5, [
+        "Hata tano bob ni chai! ☕ Any amount is welcome.",
+        "Mambo vipi? Tano tu, developer atafurahi. 😄",
+    ]),
+}
+
+
+def moment(kind: str, n: int = 0, sh: float | None = None, rng: random.Random | None = None) -> tuple[str, int]:
+    """(text, suggested KES amount) for a moment."""
+    amt, lines = MOMENTS.get(kind, MOMENTS["browse"])
+    text = (rng or random).choice(lines)
+    return text.format(n=n, sh=f"{sh:.2f}" if isinstance(sh, (int, float)) else "?"), amt
+
+
+def friday_slot(week_key: str, seed: str = "") -> int:
+    """Minute of the day (9:00-19:59) the Friday pop-up appears this week; different every week and per copy."""
+    r = random.Random(f"{week_key}|{seed}")
+    return r.randint(9 * 60, 19 * 60 + 59)
+
+
+def week_key(day: dt.date) -> str:
+    y, w, _ = day.isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def friday_due(s: dict, now: dt.datetime | None = None, seed: str = "") -> bool:
+    """True once each Friday, after this week's random time, once the copy is FIRST_DAYS old,
+    unless the person tipped in the last SNOOZE_TIPPED_DAYS."""
+    now = now or dt.datetime.now()
+    ts = now.timestamp()
+    if now.weekday() != 4:
+        return False
+    if ts - s.get("first_use", ts) < FIRST_DAYS * 86400:
+        return False
+    if ts - s.get("tipped_at", 0) < SNOOZE_TIPPED_DAYS * 86400:
+        return False
+    wk = week_key(now.date())
+    if s.get("friday_shown") == wk:
+        return False
+    return now.hour * 60 + now.minute >= friday_slot(wk, seed)
+
+
+def mark_friday(s: dict, now: dt.datetime | None = None) -> dict:
+    s["friday_shown"] = week_key((now or dt.datetime.now()).date())
+    s["last_prompt"] = (now or dt.datetime.now()).timestamp()
+    return s
+
+
+def detect_moment(s: dict, done: int, best_sharpe: float | None, passers: int) -> tuple[str, int, float | None]:
+    """Compare what the app has now with what the tip jar saw last time; returns the biggest new moment
+    ("", 0, None if nothing new) and updates the seen values in s. The first call only records a baseline."""
+    seen = s.get("seen")
+    s["seen"] = {"done": done, "best": best_sharpe, "pass": passers}
+    if not seen:
+        return "", 0, None
+    if best_sharpe is not None and seen.get("best") is not None and best_sharpe > float(seen["best"]) + 1e-9:
+        return "best_sharpe", 0, best_sharpe
+    if passers > (seen.get("pass") or 0):
+        return "new_pass", passers - (seen.get("pass") or 0), None
+    if done - (seen.get("done") or 0) >= 4:
+        return "batch_done", done - (seen.get("done") or 0), None
+    return "", 0, None
+
+
+POPUP_KINDS = ("best_sharpe", "ready")   # only big moments may open a pop-up; the rest get the slim strip
+STRIP_GAP_HOURS = 6                      # at most one strip every few hours
+
+
+def quiet(s: dict, now: float | None = None) -> bool:
+    """Tipped recently or the copy is brand new: no pop-ups and no strips."""
+    now = now or time.time()
+    return (now - s.get("first_use", now) < FIRST_DAYS * 86400
+            or now - s.get("tipped_at", 0) < SNOOZE_TIPPED_DAYS * 86400)
+
+
+def strip_ok(s: dict, now: float | None = None) -> bool:
+    now = now or time.time()
+    return not quiet(s, now) and now - s.get("last_strip", 0) >= STRIP_GAP_HOURS * 3600
+
+
+def popup_ok(s: dict, now: float | None = None, kind: str = "best_sharpe") -> bool:
+    """An event pop-up (modal) is allowed: a big moment, copy FIRST_DAYS old, none in the last GAP_DAYS,
+    not just tipped."""
+    now = now or time.time()
+    if kind not in POPUP_KINDS:
+        return False
+    if now - s.get("first_use", now) < FIRST_DAYS * 86400:
+        return False
+    if now - s.get("tipped_at", 0) < SNOOZE_TIPPED_DAYS * 86400:
+        return False
+    return now - s.get("last_prompt", 0) >= GAP_DAYS * 86400

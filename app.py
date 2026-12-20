@@ -20,7 +20,7 @@ import streamlit.components.v1 as components
 
 from factory import (__version__, ai, analysis, desktop, feed, guide, library, market, phone, powerpool, robust,
                      keystore, share, spc, store, sweep, tagging, theme, updater)
-from factory import backup, nearpass, tipjar
+from factory import backup, nearpass, telemetry, tipjar
 from factory.brain import BrainClient, MockBrain, forget_credentials, load_credentials, parse_records
 from factory.config import (DATA_DIR, BASE_SETTINGS, DAILY_SUBMIT_LIMIT, DAILY_SUPER_SUBMIT_LIMIT, FALLBACK_OPTIONS, GOLD_DENY,
                             KNOWN_OPERATORS, LOOKBACKS, PLATFORM_URL, REGION_PRESETS, SIGN_FLIP_REGIONS,
@@ -106,6 +106,8 @@ def runtime() -> dict:
 
 
 RT = runtime()
+updater.mark_seen()     # v4.1: updates wait while someone is using the app
+telemetry.ping_once_today(__version__)
 
 
 def set_mode(mode: str) -> None:
@@ -422,9 +424,25 @@ def _tip_save(s: dict) -> None:
 
 
 def _tip_amounts(key: str) -> tuple[int, int]:
-    usd = st.pills("Chai size", tipjar.AMOUNTS_USD, default=tipjar.DEFAULT_USD, key=key,
-                   format_func=lambda u: f"${u} · KES {tipjar.kes(u):,}") or tipjar.DEFAULT_USD
-    return usd, tipjar.kes(usd)
+    """v4.1: small KES taps (5-50), the dollar sizes, and any amount. A pop-up button pre-picks its amount."""
+    opts = tipjar.QUICK_KES + [tipjar.kes(u) for u in tipjar.AMOUNTS_USD]
+    usd_of = {tipjar.kes(u): u for u in tipjar.AMOUNTS_USD}
+    pre = st.session_state.pop("tip_pick", None)
+    if pre is not None:
+        st.session_state[key] = pre if pre in opts else None
+    default = tipjar.kes(tipjar.DEFAULT_USD)
+    st.session_state.setdefault(key, default)
+    pick = st.pills("Chai size", opts, key=key,
+                    format_func=lambda k: f"${usd_of[k]} · KES {k:,}" if k in usd_of else f"KES {k}")
+    if pre is not None:
+        st.session_state[f"{key}_anyin"] = int(pre)
+    elif pick and st.session_state.get(f"{key}_lastpick") != pick:
+        st.session_state[f"{key}_anyin"] = int(pick)          # tapping a size fills the box
+    st.session_state[f"{key}_lastpick"] = pick
+    st.session_state.setdefault(f"{key}_anyin", int(pick or default))
+    kes_amt = int(st.number_input("Or any amount (KES). Hata tano bob ni chai ☕", min_value=1, step=5,
+                                  key=f"{key}_anyin"))
+    return usd_of.get(kes_amt, 0), kes_amt
 
 
 def _tip_how(kes_amt: int) -> None:
@@ -496,6 +514,74 @@ def maybe_tip_nudge(reason: str) -> None:
         tip_dialog(reason)
 
 
+def tip_button(kes_amt: int, key: str, label: str | None = None) -> None:
+    """Gold gradient pill (CSS .st-key-tipbtn_*) that opens Toa chai with this amount picked."""
+    def _go():
+        st.session_state["tip_pick"] = int(kes_amt)
+        go("Tip")
+    with st.container(key=f"tipbtn_{key}"):
+        st.button(label or f"Toa KES {kes_amt} ☕", key=f"tipb_{key}", on_click=_go, width="stretch")
+
+
+@st.dialog("Toa chai 😂☕")
+def tip_moment_dialog(text: str, kes_amt: int) -> None:
+    st.markdown(f"### {text}")
+    st.caption("Any amount is welcome, hata tano bob. Nothing is ever locked, tip or no tip.")
+    tip_button(kes_amt, "dlg")
+    c1, c2 = st.columns(2)
+    with c1:
+        tip_button(50 if kes_amt < 50 else 100, "dlg2", f"Or KES {50 if kes_amt < 50 else 100} 🔥")
+    if c2.button("Next time", key="tipm_later", width="stretch"):
+        st.rerun()
+
+
+def _tip_numbers() -> tuple[int, float | None, int]:
+    with store.connect() as con:
+        done = con.execute("SELECT COUNT(*) FROM alphas WHERE status='DONE'").fetchone()[0]
+        try:
+            best = con.execute("SELECT MAX(CAST(json_extract(metrics,'$.sharpe') AS REAL)) FROM alphas "
+                               "WHERE status='DONE' AND kind!='SUPER'").fetchone()[0]
+        except Exception:  # noqa: BLE001  (old SQLite without JSON1)
+            best = None
+    passers = st.session_state.get("tip_ready_n") or 0
+    return int(done), (round(float(best), 2) if best is not None else None), int(passers)
+
+
+def tip_watch(page: str) -> None:
+    """v4.1: notice what just happened and show a tip moment, without being a nuisance:
+    - Friday: one pop-up a week, at a different time each week;
+    - a new best Sharpe or alphas ready to submit: a pop-up at most once a week;
+    - anything else (finished sims, new passers): a slim strip with a quick button, at most every few hours,
+      shown once and gone on the next click;
+    - nothing for the first days of use or for a week after a tip."""
+    try:
+        s = tip_state()
+        if tipjar.friday_due(s, seed=str(s.get("first_use", ""))):
+            _tip_save(tipjar.mark_friday(s))
+            tip_moment_dialog(*tipjar.moment("friday"))
+            return
+        kind, n, sh = tipjar.detect_moment(s, *_tip_numbers())
+        _tip_save(s)
+        if not kind or tipjar.quiet(s):
+            return
+        text, amt = tipjar.moment(kind, n=n, sh=sh)
+        if tipjar.popup_ok(s, kind=kind):
+            _tip_save(tipjar.mark_prompted(s))
+            tip_moment_dialog(text, amt)
+            return
+        if not tipjar.strip_ok(s):
+            return
+        s["last_strip"] = time.time()
+        _tip_save(s)
+        with st.container(key="tipstrip"):
+            c1, c2 = st.columns([6, 1.6], vertical_alignment="center")
+            c1.markdown(f"☕ {text}")
+            with c2:
+                tip_button(amt, "strip")
+    except Exception:  # noqa: BLE001  (a tip prompt must never break a page)
+        pass
+
+
 def idea_card() -> None:
     title, why, how = tipjar.idea_of_the_day()
     s = tip_state()
@@ -509,7 +595,10 @@ def idea_card() -> None:
 
 
 def page_tip():
+    st.markdown('<div class="af-note-bg" aria-hidden="true"></div>', unsafe_allow_html=True)
     theme.page_title("Toa chai 😂☕", "Alpha Factory is free, forever. If it saved you time, a small tip keeps it going.")
+    st.markdown("<div style='font-size:1.05rem'>💛 <b>Any amount is welcome</b>, hata KES 5. Pick a size or type your own.</div>",
+                unsafe_allow_html=True)
     s = tip_state()
     if tipjar.is_supporter(s):
         st.success("⭐ **Supporter.** Asante sana! Your two supporter themes are on **Appearance**.")
@@ -526,8 +615,12 @@ def page_tip():
                "Nothing is checked or sent anywhere.")
     _tip_done_button("tipp")
     theme.section("Our promises")
-    cols = st.columns(len(tipjar.PROMISES))
-    for col, (t, d) in zip(cols, tipjar.PROMISES):
+    proms = list(tipjar.PROMISES)
+    if telemetry.enabled():
+        proms.append(("Counted, not watched", "Once a day the app tells the developer 'one copy is in use today'. "
+                                              "Nothing else. Switch it off on Setup."))
+    cols = st.columns(len(proms))
+    for col, (t, d) in zip(cols, proms):
         with col.container(border=True):
             st.markdown(f"🛡️ **{t}**")
             st.caption(d)
@@ -1658,6 +1751,13 @@ def update_panel() -> None:
     if on != us.get("on", True):
         updater.set_on(on)
         st.rerun()
+    if telemetry.GOATCOUNTER_CODE:
+        tl = telemetry.settings()
+        t_on = st.toggle("Count me as an active user", tl.get("on", True), key="tl_on",
+                         help="Once a day the app tells the developer's private counter 'one copy is in use today' "
+                              "with the app version. No login, no alphas, no results, no name.")
+        if t_on != tl.get("on", True):
+            telemetry.set_on(t_on)
     if src is None:
         st.caption("No update source set in update.json, so this copy can't look for updates.")
         return
@@ -3330,7 +3430,14 @@ with st.container(key="topbar"):
     with c_more.popover("Requests", icon=":material/forum:", width="stretch"):
         req = st.text_area("Ask for an improvement", key="imp_req", height=110,
                            placeholder="What should the app do better?")
-        if st.button("Send request", key="imp_send", disabled=not req.strip(), icon=":material/send:"):
+        if gh_repo() is None:   # v4.1: shared copies send requests to the developer as a GitHub issue
+            from urllib.parse import quote
+            _pub = (updater.update_config().get("public_repo") or "Gareth229/alpha-factory-app").strip()
+            _url = (f"https://github.com/{_pub}/issues/new?title={quote('Request: ' + (req.strip()[:60] or 'improvement'))}"
+                    f"&body={quote((req.strip() or '') + chr(10) + chr(10) + 'App version: ' + __version__)}")
+            st.link_button("Send request to Dreams", _url, icon=":material/send:", disabled=not req.strip())
+            st.caption("Opens a short form on GitHub (free account needed). The developer reads every request.")
+        elif st.button("Send request", key="imp_send", disabled=not req.strip(), icon=":material/send:"):
             try:
                 st.success(sync().send_request(req.strip()))
             except Exception as e:  # noqa: BLE001
@@ -3353,5 +3460,7 @@ with st.container(key="topbar"):
         st.markdown(HELP.get(page, ""))
 
 flash_banner()
+if page != "Tip":
+    tip_watch(page)
 PAGES[page]()
 theme.footer(__version__)
