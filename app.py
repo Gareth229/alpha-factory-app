@@ -20,7 +20,7 @@ import streamlit.components.v1 as components
 
 from factory import (__version__, ai, analysis, desktop, feed, guide, library, market, phone, powerpool, robust,
                      keystore, share, spc, store, sweep, tagging, theme, updater)
-from factory import backup, nearpass, telemetry, tipjar
+from factory import backup, maintenance, nearpass, telemetry, tipjar
 from factory.brain import BrainClient, MockBrain, forget_credentials, load_credentials, parse_records
 from factory.config import (DATA_DIR, BASE_SETTINGS, DAILY_SUBMIT_LIMIT, DAILY_SUPER_SUBMIT_LIMIT, FALLBACK_OPTIONS, GOLD_DENY,
                             KNOWN_OPERATORS, LOOKBACKS, PLATFORM_URL, REGION_PRESETS, SIGN_FLIP_REGIONS,
@@ -143,6 +143,23 @@ def gh_repo() -> GitHubRepo | None:
 
 def is_demo() -> bool:
     return RT["mode"] == "demo"
+
+
+def is_owner() -> bool:
+    """The developer's own copy holds the private mailbox token; shared copies don't."""
+    return gh_repo() is not None
+
+
+def maint_now() -> tuple[bool, str]:
+    """(active, message) for a shared copy during an update window. The owner's copy is never blocked."""
+    if is_owner() or is_demo():
+        return False, ""
+    try:
+        cfg = (updater.update_config() or {}).get("maintenance")
+        active, _until, msg = maintenance.window(cfg)
+        return active, msg
+    except Exception:  # noqa: BLE001
+        return False, ""
 
 
 def auth_info(force: bool = False) -> dict | None:
@@ -611,8 +628,8 @@ def page_tip():
     theme.section("2 · Send it")
     _tip_how(kes_amt)
     theme.section("3 · Tell the app (honour system)")
-    st.caption("This only switches on your Supporter badge and themes and quiets the reminders for 3 months. "
-               "Nothing is checked or sent anywhere.")
+    st.caption("This only switches on your Supporter badge and themes. Nothing is checked or sent anywhere, "
+               "and the occasional friendly reminder still says hi now and then.")
     _tip_done_button("tipp")
     theme.section("Our promises")
     proms = list(tipjar.PROMISES)
@@ -3460,6 +3477,12 @@ with st.container(key="topbar"):
         st.markdown(HELP.get(page, ""))
 
 flash_banner()
+_maint_on, _maint_msg = maint_now()
+if _maint_on:
+    st.warning(f"🛠️ {_maint_msg}", icon=":material/construction:")
+    if RT["worker"].alive() and not RT["worker"].stopping():
+        store.kv_set("runner_user_stopped", True)
+        RT["worker"].stop()     # finishes running sims, then holds until the window ends
 if page != "Tip":
     tip_watch(page)
 PAGES[page]()

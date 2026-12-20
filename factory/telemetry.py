@@ -14,7 +14,7 @@ import requests
 
 from . import store
 
-GOATCOUNTER_CODE = ""          # the developer's GoatCounter site code, e.g. "alphafactory"
+GOATCOUNTER_CODE = "dreams"        # the developer's GoatCounter site code, e.g. "alphafactory"
 KV_KEY = "telemetry"           # {"on": bool, "last_day": "YYYY-MM-DD"}
 
 
