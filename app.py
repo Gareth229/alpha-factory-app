@@ -1048,11 +1048,20 @@ def page_run():
         store.kv_set("runner_cfg", cfg.__dict__)
         b = st.columns([1, 1, 1, 1, 3])
         signed = bool(auth_info())
-        if b[0].button("▶ Start", type="primary", disabled=w.alive() or not signed, width="stretch"):
+        stopping = w.stopping()
+        if b[0].button("▶ Resume" if stopping else "▶ Start", type="primary",
+                       disabled=(w.alive() and not stopping) or not signed, width="stretch",
+                       help="Cancels the stop and keeps running." if stopping else None):
             store.kv_set("runner_user_stopped", False)
             w.start()
             st.rerun()
-        if b[1].button("⏸ Stop", disabled=not w.alive(), width="stretch"):
+        if stopping:
+            if b[1].button("⏹ Force stop", width="stretch",
+                           help="Stop now without waiting for running sims. They're saved and resume on the next Start."):
+                store.kv_set("runner_user_stopped", True)
+                w.force_stop()
+                st.rerun()
+        elif b[1].button("⏸ Stop", disabled=not w.alive(), width="stretch"):
             store.kv_set("runner_user_stopped", True)   # Claude's batches won't auto-start until you press Start
             w.stop()
         if b[2].button("Requeue errors", width="stretch"):

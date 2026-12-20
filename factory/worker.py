@@ -118,14 +118,19 @@ class Worker:
             pass
         self.state = WorkerState()
         self._stop = threading.Event()
+        self._abandon = threading.Event()
         self._thread: threading.Thread | None = None
         self._flights: list[InFlight] = []
 
     # -- control ------------------------------------------------------------
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
+            if self._stop.is_set() and not self._abandon.is_set():      # Start while stopping: cancel the stop
+                self._stop.clear()
+                self.state.message = "Running again: the stop was cancelled."
             return
         self._stop.clear()
+        self._abandon.clear()
         self.state.running = True
         self.state.paused_reason = ""
         self.state.persona_url = ""
@@ -139,6 +144,16 @@ class Worker:
         """Stop sending new sims. Running sims keep their URL and resume next start."""
         self._stop.set()
         self.state.message = "Stopping: no new sims will be sent. Running ones are saved and resume on next Start."
+
+    def stopping(self) -> bool:
+        return self.alive() and self._stop.is_set()
+
+    def force_stop(self) -> None:
+        """End the runner now without waiting for running sims. Their rows stay RUNNING with the saved BRAIN link,
+        so the next Start picks them up (and gives up on any that never finish)."""
+        self._stop.set()
+        self._abandon.set()
+        self.state.message = "Force stopping..."
 
     def alive(self) -> bool:
         return bool(self._thread and self._thread.is_alive())
@@ -159,6 +174,11 @@ class Worker:
             self._resume_running()
             while True:
                 try:
+                    if self._abandon.is_set():
+                        n = sum(len(f.row_ids) for f in self._flights)
+                        self._flights = []
+                        self._log(f"Force stopped. {n} running sim(s) are saved and resume on the next Start.", "WARN")
+                        break
                     stopping = self._stop.is_set()
                     if not stopping:
                         self._fill_slots()
