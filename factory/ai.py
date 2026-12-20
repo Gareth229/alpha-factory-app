@@ -35,6 +35,11 @@ class Provider:
 # Model lists change monthly, so the form fetches the live list from each provider;
 # `suggested` is only the fallback shown when that call fails.
 PROVIDERS: dict[str, Provider] = {p.id: p for p in [
+    Provider("free", "Free AI (built in, no key)", "https://api.llm7.io/v1", "https://token.llm7.io", "free",
+             "Works out of the box with no account: open-weight models (DeepSeek, GLM and others) through the free "
+             "LLM7 service, with Pollinations as a backup. Answers are slower and weaker than a keyed provider, "
+             "and a free service may log prompts. An optional free LLM7 token raises the rate limit.",
+             ("auto",)),
     Provider("anthropic", "Anthropic (Claude API)", "", "https://console.anthropic.com/settings/keys", "paid",
              "Strongest on code, structured alpha expressions and quant reasoning. A claude.ai Pro plan "
              "does not include API access: the API is billed separately.",
@@ -92,7 +97,7 @@ The app can import those lines straight into its queue."""
 # ---------------------------------------------------------------------------
 def get_settings(path=None) -> dict:
     s = store.kv_get(KV_KEY, {}, path=path) or {}
-    pid = s.get("provider") if s.get("provider") in PROVIDERS else "anthropic"
+    pid = s.get("provider") if s.get("provider") in PROVIDERS else "free"   # v3.8: works with no key
     prov = PROVIDERS[pid]
     return {
         "provider": pid,
@@ -100,6 +105,15 @@ def get_settings(path=None) -> dict:
         "model": s.get("model") or (prov.suggested[0] if prov.suggested else ""),
         "effort": s.get("effort") or "medium",
     }
+
+
+def effective_settings(path=None) -> dict:
+    """The settings chat actually uses: a keyed provider whose key isn't saved falls back to the built-in free AI."""
+    s = get_settings(path)
+    if s["provider"] not in ("free", "custom") and not get_key(s["provider"]):
+        p = PROVIDERS["free"]
+        return {"provider": "free", "base_url": p.base_url, "model": "auto", "effort": "medium"}
+    return s
 
 
 def save_settings(provider: str, model: str, base_url: str = "", effort: str = "medium", path=None) -> None:
@@ -163,6 +177,8 @@ def _anthropic_client(key: str):
 def list_models(provider: str, key: str, base_url: str = "") -> list[str]:
     """Live model IDs from the provider. Raises AIError with a readable reason."""
     prov = PROVIDERS[provider]
+    if provider == "free":
+        key = key or FREE_ANON_KEY
     if not key:
         raise AIError("Add an API key first.")
     if prov.native:
@@ -186,24 +202,98 @@ def list_models(provider: str, key: str, base_url: str = "") -> list[str]:
     return sorted(str(m.get("id")) for m in data if m.get("id"))
 
 
+KEYLESS = ("free", "custom")
+FREE_MODEL_PREFS = ("deepseek-v4-flash", "glm-5.3-flash", "deepseek-v4-pro", "glm-5.2", "gpt-oss-20b",
+                    "mistral", "gemma")
+FREE_ANON_KEY = "unused"           # LLM7's documented anonymous bearer token
+POLLINATIONS_URL = "https://text.pollinations.ai/"
+_free_model_cache: dict = {}
+
+
+def needs_key(provider: str) -> bool:
+    return provider not in KEYLESS
+
+
+def ready(settings: dict | None = None) -> bool:
+    """True when the AI can answer: built-in free AI always; other providers once a key and model are saved."""
+    s = settings or effective_settings()
+    if s["provider"] == "free":
+        return True
+    return bool(s.get("model")) and (not needs_key(s["provider"]) or bool(get_key(s["provider"])))
+
+
+def _pick_free_model(base: str, key: str) -> str:
+    import time as _t
+    hit = _free_model_cache.get(base)
+    if hit and _t.time() - hit[1] < 3600:
+        return hit[0]
+    model = "default"
+    try:
+        r = requests.get(base.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"}, timeout=15)
+        ids = [str(m.get("id")) for m in (r.json().get("data") or []) if m.get("id")] if r.ok else []
+        for pref in FREE_MODEL_PREFS:
+            m = next((i for i in ids if pref in i.lower()), None)
+            if m:
+                model = m
+                break
+        else:
+            model = ids[0] if ids else model
+    except (requests.RequestException, ValueError):
+        pass
+    _free_model_cache[base] = (model, _t.time())
+    return model
+
+
+def _chat_pollinations(msgs, system) -> str:
+    """Backup for the free AI: Pollinations' keyless text endpoint (one prompt in the URL, so context is trimmed)."""
+    from urllib.parse import quote
+    convo = "\n\n".join(f"{m['role'].upper()}: {m['content']}" for m in msgs[-4:])
+    prompt = (system[:3500] + "\n\n" + convo)[-6000:]
+    try:
+        r = requests.get(POLLINATIONS_URL + quote(prompt, safe=""), timeout=120)
+    except requests.RequestException as e:
+        raise AIError(f"The free AI services are unreachable right now: {e}") from e
+    if not r.ok or not r.text.strip():
+        raise AIError(f"The free AI services are busy (Pollinations {r.status_code}). Try again in a minute, "
+                      "or add a free Gemini key in AI settings for steadier answers.")
+    return r.text.strip()
+
+
+def _chat_free(msgs, system, s, key) -> str:
+    base = s.get("base_url") or PROVIDERS["free"].base_url
+    key = key or FREE_ANON_KEY
+    model = s.get("model") if s.get("model") not in (None, "", "auto") else _pick_free_model(base, key)
+    try:
+        return _chat_openai_compatible(msgs, system, {**s, "model": model, "base_url": base}, key, PROVIDERS["free"])
+    except AIError as first:
+        _free_model_cache.pop(base, None)       # the model slug may have rotated: pick again next time
+        try:
+            return _chat_pollinations(msgs, system)
+        except AIError:
+            raise AIError(f"The free AI didn't answer ({first}). Try again in a minute, or add a free Gemini "
+                          "key in AI settings for steadier answers.") from first
+
+
 def chat(messages: list[dict], context: str = "", settings: dict | None = None, key: str | None = None,
          system: str | None = None, temperature: float | None = None) -> str:
     """Send the conversation (list of {"role": "user"|"assistant", "content": str}) and return the reply text.
 
     `system` replaces the BRAIN research system prompt (the SPC test run sends its own). `temperature` is only
     sent to OpenAI-compatible providers; current Claude models reject sampling settings."""
-    s = settings or get_settings()
+    s = settings or effective_settings()
     prov = PROVIDERS[s["provider"]]
     key = get_key(prov.id) if key is None else key
-    if not key and prov.id != "custom":
+    if not key and needs_key(prov.id):
         raise AIError(f"No API key saved for {prov.name}. Add one in AI settings.")
-    if not s.get("model"):
+    if not s.get("model") and prov.id != "free":
         raise AIError("Pick a model in AI settings.")
     system = (SYSTEM_PROMPT if system is None else system) + (
         f"\n\n<context>\n{context}\n</context>" if context.strip() else "")
     msgs = [{"role": m["role"], "content": m["content"]} for m in messages if m.get("content")]
     if prov.native:
         return _chat_anthropic(msgs, system, s, key)
+    if prov.id == "free":
+        return _chat_free(msgs, system, s, key)
     return _chat_openai_compatible(msgs, system, s, key, prov, temperature)
 
 

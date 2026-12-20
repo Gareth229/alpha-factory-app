@@ -26,8 +26,12 @@ App updates.
 
 Don't press Sign in repeatedly after a wrong password: BRAIN can lock the account.
 """),
-    ("3 · Connect an AI (optional)", """
-The app works without AI. AI adds **Ask AI**, AI-written PowerPool ideas and the SPC test run.
+    ("3 · AI (built in, free)", """
+AI works out of the box: the round **Ask anything** button, the Ask AI page, AI-written PowerPool ideas and the SPC
+test run all use the **built-in free AI** (no account, no key). It runs open-weight models through free public
+services, so it can be slow or busy at times and may log questions: don't paste alpha code you want private.
+
+For sharper, private answers, add your own key (optional):
 
 1. Open **AI settings**. Pick a provider: the form fills in its web address for you.
 2. Create a key on the provider's page (the directory on that page has the links), paste it, press **Save key**.

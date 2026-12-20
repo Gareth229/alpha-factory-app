@@ -1752,7 +1752,7 @@ def page_powerpool():
                              "rationale": h.description, "sign_note": h.sign_note})
         n_ai = int(count) - n_builtin
         if n_ai:
-            if not ai.get_key(ai.get_settings()["provider"]):
+            if not ai.ready():
                 st.warning("AI isn't set up yet (AI settings), so only built-in ideas were made.")
             else:
                 n_ai = min(n_ai, 100)
@@ -1973,22 +1973,26 @@ def quick_context(page: str, use_alpha: bool, use_results: bool, use_pool: bool)
 
 @st.dialog("Ask AI", width="large")
 def quick_ask(page: str) -> None:
-    s = ai.get_settings()
+    s = ai.effective_settings()
     prov = ai.PROVIDERS.get(s.get("provider"))
-    if not prov or (not ai.get_key(prov.id) and prov.id != "custom") or not s.get("model"):
+    if not prov or not ai.ready(s):
         st.warning("Connect an AI first: add a key and pick a model in **AI settings** (free options are listed there).")
         if st.button("Open AI settings", icon=":material/key:"):
             st.session_state["page"] = "AI settings"
             st.rerun()
         return
     st.caption(f"Ask anything: how to use a page, why an alpha fails, ideas for a dataset, or a general question. "
-               f"Using {prov.name} · {s.get('model')}.")
+               f"Using {prov.name}" + ("" if prov.id == "free" else f" · {s.get('model')}") + ".")
+    if prov.id == "free":
+        st.caption("🛡️ The built-in free AI is a public service that may log questions, so the open alpha's code is "
+                   "only sent if you tick the box. For sharper, private answers add your own key in AI settings.")
     foc = st.session_state.get("ai_focus_last") or {}
     has_alpha = bool(foc.get("row")) and foc.get("page") == page
     q = st.text_area("Your question", key="qa_q", height=110, label_visibility="collapsed",
                      placeholder="e.g. Why does this alpha fail the IS ladder, and what one change should I test?")
     c = st.columns(3)
-    use_alpha = c[0].checkbox("Include the open alpha", value=has_alpha, disabled=not has_alpha, key="qa_alpha",
+    use_alpha = c[0].checkbox("Include the open alpha", value=has_alpha and prov.id != "free", disabled=not has_alpha,
+                              key="qa_alpha",
                               help="The alpha you clicked on this page: metrics, settings and failing checks.")
     use_res = c[1].checkbox("Latest results", value=False, key="qa_res")
     use_pool = c[2].checkbox("My submitted pool", value=False, key="qa_pool",
@@ -2033,10 +2037,10 @@ def prompt_bar(container) -> None:
 
 
 def page_ai():
-    s = ai.get_settings()
+    s = ai.effective_settings()
     prov = ai.PROVIDERS[s["provider"]]
     theme.page_title("Ask AI", f"{prov.name} · {s['model'] or 'no model picked'}")
-    has_key = bool(ai.get_key(prov.id)) or prov.id == "custom"
+    has_key = ai.ready(s)
     if not has_key:
         st.info("Connect an AI provider first. Free options are listed in AI settings.")
         st.button("Open AI settings", icon=":material/tune:", on_click=go, args=("AI settings",), type="primary")
@@ -2089,8 +2093,10 @@ def page_ai_settings():
                                  help="Filled in by the preset. Only the Custom option lets you change it.")
         saved = ai.get_key(pid)
         k1, k2 = st.columns([3, 1], vertical_alignment="bottom")
-        new_key = k1.text_input(f"API key ({ai.mask(saved)})", type="password", key=f"ai_set_key_{pid}",
-                                placeholder="Paste a new key to replace the saved one")
+        new_key = k1.text_input(("Optional LLM7 token" if pid == "free" else "API key") + f" ({ai.mask(saved)})",
+                                type="password", key=f"ai_set_key_{pid}",
+                                placeholder="Not needed: leave empty" if pid == "free" else
+                                "Paste a new key to replace the saved one")
         if prov.key_url:
             k2.link_button("Get a key", prov.key_url, icon=":material/open_in_new:", width="stretch")
         key_for_list = new_key.strip() or saved
@@ -2103,7 +2109,7 @@ def page_ai_settings():
         if model == "Other…":
             model = m1.text_input("Model ID", key=f"ai_set_model_other_{pid}")
         if m2.button("Load models", key=f"ai_load_{pid}", icon=":material/sync:", width="stretch",
-                     disabled=not key_for_list and pid != "custom"):
+                     disabled=not key_for_list and ai.needs_key(pid)):
             try:
                 st.session_state[f"ai_models_{pid}"] = ai.list_models(pid, key_for_list, base)
                 st.rerun()
@@ -2279,7 +2285,7 @@ def page_spc():
 
         theme.section("7 · Sample Output")
         c = st.columns([1.3, 3])
-        prov = ai.PROVIDERS[ai.get_settings()["provider"]].name
+        prov = ai.PROVIDERS[ai.effective_settings()["provider"]].name
         c[0].button(f"Test with AI ({prov})", icon=":material/science:", on_click=_spc_test, key="spc_test",
                     disabled=not text.strip(), width="stretch")
         c[1].caption("Runs your prompt once with the provider in AI settings, at the lowest temperature where it "
@@ -2504,7 +2510,7 @@ def setup_steps() -> list[dict]:
     steps = [
         {"key": "brain", "label": "Sign in to BRAIN", "done": bool(auth_info()), "page": "Connect", "required": True,
          "how": "Your own BRAIN email and password; do the face check if asked."},
-        {"key": "ai", "label": "Connect an AI (optional)", "done": bool(ai.get_key(s["provider"]) and s.get("model")),
+        {"key": "ai", "label": "Connect an AI (optional)", "done": ai.ready(ai.effective_settings()),
          "page": "AI settings", "required": False,
          "how": "Pick a provider, paste a key, load models. Free tiers are listed there."},
         {"key": "theme", "label": "Pick a colour theme (optional)", "done": store.kv_get("theme") is not None,
