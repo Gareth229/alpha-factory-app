@@ -38,6 +38,8 @@ html, body, [data-testid="stApp"]{ font-family: Inter, "Segoe UI Variable", "Seg
 .block-container{ padding-top: 1.1rem !important; padding-bottom: 4rem !important; max-width: 1140px; }
 [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] > div{ animation: af-fade .12s ease-out both; }
 @keyframes af-fade{ from{opacity:0} to{opacity:1} }
+/* an opacity animation makes each wrapper a stacking context; keep the floating Ask button's wrappers out of it */
+[data-testid="stVerticalBlock"] > div:has(.st-key-qa_fab), .st-key-qa_fab{ animation:none !important; }
 
 /* ---------- type ---------- */
 h1, h2, h3, h4{ letter-spacing:-.015em; color: var(--ink); font-weight:600 !important; }
@@ -269,6 +271,22 @@ section[data-testid="stSidebar"]{ background: var(--glass-rail) !important; bord
 section[data-testid="stSidebar"] .stButton > button[kind="primary"]{
   background: linear-gradient(90deg, rgba(var(--acc-rgb),.26), rgba(var(--acc-rgb),.08)) !important;
   box-shadow: inset 2px 0 0 var(--accent-hi), 0 8px 24px -14px rgba(var(--acc-rgb),.6) !important; }
+
+/* floating "Ask anything" button (v3.7.5) */
+.st-key-qa_fab{ position:fixed !important; right:28px; bottom:46px; z-index:2147483000; width:auto !important;
+  background:none !important; border:0 !important; box-shadow:none !important; padding:0 !important; outline:0 !important; }
+.st-key-qa_fab *:not(button):not(button *){ background:none !important; border:0 !important; box-shadow:none !important; outline:0 !important; }
+.st-key-qa_fab button{ border-radius:999px !important; padding:.7rem 1.25rem !important; min-height:3rem;
+  font-weight:600; letter-spacing:.01em; border:1px solid rgba(255,255,255,.18) !important;
+  background: radial-gradient(120% 140% at 30% 20%, var(--accent-hi), var(--accent) 70%) !important; background-color: var(--accent) !important;
+  -webkit-backdrop-filter:none !important; backdrop-filter:none !important; opacity:1 !important;
+  box-shadow: 0 14px 34px -10px rgba(var(--acc-rgb),.75), 0 0 0 6px rgba(var(--acc-rgb),.12) !important;
+  animation: af-fab-glow 3.2s ease-in-out infinite; transition: transform .15s ease; }
+.st-key-qa_fab button:hover{ transform: translateY(-2px) scale(1.03); }
+@keyframes af-fab-glow{ 0%,100%{ box-shadow:0 14px 34px -10px rgba(var(--acc-rgb),.75), 0 0 0 6px rgba(var(--acc-rgb),.12) }
+  50%{ box-shadow:0 18px 40px -10px rgba(var(--acc-rgb),.9), 0 0 0 11px rgba(var(--acc-rgb),.05) } }
+@media (prefers-reduced-motion: reduce){ .st-key-qa_fab button{ animation:none } }
+@media (max-width: 700px){ .st-key-qa_fab{ right:16px; bottom:18px } }
 
 /* floating header bar */
 .st-key-topbar{ border:1px solid var(--edge) !important; border-radius: 18px; padding: .55rem .8rem !important; margin-bottom: 1.6rem;

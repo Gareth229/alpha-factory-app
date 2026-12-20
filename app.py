@@ -2963,11 +2963,15 @@ with st.sidebar:
 # the alpha a page opened on the previous run (detail() sets ai_focus); the Ask AI button reads it
 st.session_state["ai_focus_last"] = st.session_state.pop("ai_focus", None)
 
+# v3.7.5: floating round "Ask anything" button, bottom-right on every page (CSS: .st-key-qa_fab in theme.py)
+if page != "Ask AI":
+    with st.container(key="qa_fab"):
+        if st.button("Ask anything", icon=":material/auto_awesome:", type="primary", key="qa_open",
+                     help="Ask any question without leaving this page. It sees this page and the alpha you opened."):
+            quick_ask(page)
+
 with st.container(key="topbar"):
-    c_brand, c_prompt, c_ask, c_more, c_guide = st.columns([2.3, 4.2, 1.2, 1.45, 1.2], vertical_alignment="center", gap="small")
-    if c_ask.button("Ask AI", icon=":material/auto_awesome:", type="primary", width="stretch", key="qa_open",
-                    help="Ask any question without leaving this page. It sees this page and the alpha you opened."):
-        quick_ask(page)
+    c_brand, c_prompt, c_more, c_guide = st.columns([2.3, 5.0, 1.45, 1.2], vertical_alignment="center", gap="small")
     c_brand.markdown(theme.brand(), unsafe_allow_html=True)
     if page != "Ask AI":
         prompt_bar(c_prompt)
