@@ -471,7 +471,7 @@ def _tip_done_button(key: str) -> None:
         st.success(random.choice(tipjar.THANKS) + " Two supporter themes are now on **Appearance**.")
 
 
-@st.dialog("Chai kwa Dreams ☕")
+@st.dialog("Toa chai 😂☕")
 def tip_dialog(reason: str = "") -> None:
     if reason:
         st.markdown(f"**{reason}**")
@@ -509,12 +509,12 @@ def idea_card() -> None:
 
 
 def page_tip():
-    theme.page_title("Chai kwa Dreams ☕", "Alpha Factory is free, forever. If it saved you time, a small tip keeps it going.")
+    theme.page_title("Toa chai 😂☕", "Alpha Factory is free, forever. If it saved you time, a small tip keeps it going.")
     s = tip_state()
     if tipjar.is_supporter(s):
         st.success("⭐ **Supporter.** Asante sana! Your two supporter themes are on **Appearance**.")
     st.markdown(f"#### {tipjar.saying()}")
-    st.markdown("One consultant in Nairobi built this app and keeps improving it. Tips pay for the server, the AI and "
+    st.markdown("Dreams builds this app and keeps improving it. Tips pay for the server, the AI and "
                 "the coffee behind every update. **Nothing is ever locked:** every feature works the same with or "
                 "without a tip.")
     theme.section("1 · Pick a size")
@@ -3286,7 +3286,7 @@ NAV = [  # left rail: (group, [(page, icon, label)])
             ("Send to Claude", ":material/north_east:", "Send to Claude"),
             ("Claude link", ":material/sync_alt:", "Claude link")]),
     ("Share", [("Share", ":material/ios_share:", "Share"), ("Guide", ":material/menu_book:", "Guide"),
-               ("Tip", ":material/coffee:", "Chai kwa Dreams")]),
+               ("Tip", ":material/coffee:", "Toa chai 😂")]),
     ("System", [("Setup", ":material/checklist:", "Setup"), ("Connect", ":material/key:", "Connect"),
                 ("Phone", ":material/smartphone:", "Phone app"),
                 ("Cloud server", ":material/cloud:", "Cloud server"),
@@ -3308,7 +3308,7 @@ with st.sidebar:
             st.button(label, key=f"nav_{name}", icon=icon, width="stretch", on_click=go, args=(name,),
                       type="primary" if page == name else "secondary")
     st.markdown(f'<div class="af-rail-status">{theme.chips(status_items()[:4], align="start")}</div>', unsafe_allow_html=True)
-    _sup = "<br>⭐ Supporter" if tipjar.is_supporter(store.kv_get("tipjar", None) or {}) else "<br>☕ Chai kwa Dreams: see Share"
+    _sup = "<br>⭐ Supporter" if tipjar.is_supporter(store.kv_get("tipjar", None) or {}) else "<br>😂☕ Toa chai: see Share"
     st.markdown(f'<div class="af-rail-foot">{theme.APP_NAME} · v{__version__}<br>{theme.ATTRIBUTION}{_sup}</div>',
                 unsafe_allow_html=True)
 
