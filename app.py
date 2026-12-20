@@ -1662,21 +1662,20 @@ def page_sweep():
                    + "; ".join(missing or ["a dataset for every blank"]) + ".")
         return
     theme.section("4 · How many to simulate")
-    c = st.columns([1.3, 1.0, 1.6])
+    c = st.columns([1.3, 1.6])
     n_want = c[0].number_input("How many to simulate", 1, 2000, 50, 10, key="sw_n",
                                help="The app picks this many new alphas by itself: no ticking needed.")
-    op_cap = c[1].number_input("Operator cap", 1, 64, 12, key="sw_opcap")
-    batch = c[2].text_input("Batch name", f"sweep-{dt.datetime.now():%m%d-%H%M}", key="sw_batch")
+    batch = c[1].text_input("Batch name", f"sweep-{dt.datetime.now():%m%d-%H%M}", key="sw_batch")
     known = store.known_hashes()
     res = sweep.pick(expr, choices, int(n_want), distinct=True,
                      skip=lambda e: store.alpha_hash(e, s) in known,
-                     ok=lambda e: precheck(e, region, int(op_cap), None).status != "ERROR")
+                     ok=lambda e: precheck(e, region, None, None).status != "ERROR")
     picked = res["picked"]
     if not picked:
         if res["known"]:
             st.info(f"Every combination has already been simulated ({res['known']}). Add a dataset or loosen the filters.")
         else:
-            st.info("No alphas to build. Loosen the field filters or raise the operator cap.")
+            st.info("No alphas to build. Loosen the field filters.")
         return
     extra = []
     if res["known"]:
