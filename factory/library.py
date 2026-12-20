@@ -75,6 +75,10 @@ def flatten(a: dict) -> dict:
         if is_.get(k) is not None:
             row[k] = is_[k]
     os_ = a.get("os") or {}
+    row["os_keys"] = ",".join(sorted(os_)) if isinstance(os_, dict) else str(type(os_).__name__)
+    for k, v in a.items():  # any decommission/OS date BRAIN gives (names unverified)
+        if ("decom" in k.lower() or k.lower().startswith("dateos") or "osstart" in k.lower()) and v:
+            row[f"x_{k}"] = str(v)[:19]
     if isinstance(os_, dict):
         for k in METRICS:
             if os_.get(k) is not None:
@@ -251,7 +255,7 @@ def to_tsv(rows: list[dict], cols: list[str]) -> str:
 REG_COLS = ["id", "status", "date_submitted", "region", "universe", "delay", "decay", "neutralization", "truncation",
             "maxTrade", "sharpe", "fitness", "turnover", "returns", "drawdown", "margin", "sharpe_2y", "sharpe_1y",
             "sharpe_after_submit", "days_after_submit", "max_corr", "n_ops", "operators", "fields", "groups", "classes",
-            "name", "tags", "code"]
+            "name", "tags", "code", "os_sharpe", "os_fitness", "os_turnover", "os_returns", "os_drawdown", "os_keys"]
 SUP_COLS = ["id", "status", "date_submitted", "region", "universe", "delay", "decay", "neutralization", "truncation",
             "maxTrade", "selectionHandling", "selectionLimit", "sharpe", "fitness", "turnover", "returns", "drawdown",
             "margin", "sharpe_2y", "sharpe_1y", "sharpe_after_submit", "max_corr", "selection_vars", "operators",
@@ -352,8 +356,13 @@ class LibraryPull:
                     r["max_corr"] = mx[r["id"]]["max_corr"]
                     r["corr_twin"] = mx[r["id"]]["twin"]
             store.upsert_library(rows, path=db)
-            files = {"alphas.tsv": to_tsv([r for r in rows if r["type"] != "SUPER"], REG_COLS),
-                     "superalphas.tsv": to_tsv([r for r in rows if r["type"] == "SUPER"], SUP_COLS),
+            extra = sorted({k for r in rows for k in r if k.startswith("x_")})
+            sample = next((a for a in raw if a.get("id") and a.get("status") == "DECOMMISSIONED"), None) or \
+                next((a for a in raw if a.get("id")), {})
+            files = {"alphas.tsv": to_tsv([r for r in rows if r["type"] != "SUPER"], REG_COLS + extra),
+                     "sample_alpha.json": json.dumps({k: v for k, v in sample.items() if k not in ("regular",)},
+                                                     indent=1, default=str)[:20000],
+                     "superalphas.tsv": to_tsv([r for r in rows if r["type"] == "SUPER"], SUP_COLS + ["os_sharpe", "os_keys"] + extra),
                      "summary.md": summary_md(rows, crowd)}
             if crowd:
                 files["crowding.tsv"] = to_tsv(crowd, ["id", "max_corr", "twin", "n_above_0_5", "n_above_0_7"])
