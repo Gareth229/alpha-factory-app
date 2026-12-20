@@ -16,9 +16,10 @@ import time
 
 # The developer fills these in. Empty = that option is hidden.
 TIP_CONFIG = {
+    "pay_link": "",          # hosted checkout (e.g. IntaSend payment link): user types phone, gets the M-Pesa prompt
     "mpesa_till": "",        # Buy Goods till number
-    "mpesa_paybill": "",     # Paybill business number (optional)
-    "mpesa_account": "Dreams",  # account name for paybill
+    "mpesa_paybill": "9188111",  # Paybill business number
+    "mpesa_account": "123002",   # account number for the paybill
     "mpesa_phone": "",       # Send Money number, shown as written (optional)
     "mpesa_name": "Dreams",  # name M-Pesa shows on confirmation
     "card_url": "",          # Buy Me a Coffee / Ko-fi / PayPal link for consultants abroad
@@ -322,7 +323,7 @@ def kes(usd: float, rate: float | None = None) -> int:
 
 def has_payment() -> bool:
     c = TIP_CONFIG
-    return any(c.get(k) for k in ("mpesa_till", "mpesa_paybill", "mpesa_phone", "card_url"))
+    return any(c.get(k) for k in ("pay_link", "mpesa_till", "mpesa_paybill", "mpesa_phone", "card_url"))
 
 
 def state(kv_get) -> dict:

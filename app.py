@@ -429,19 +429,29 @@ def _tip_amounts(key: str) -> tuple[int, int]:
 
 def _tip_how(kes_amt: int) -> None:
     c = tipjar.TIP_CONFIG
+    if c.get("pay_link"):
+        st.link_button(f"Pay KES {kes_amt:,} with M-Pesa (prompt on your phone)", c["pay_link"], type="primary",
+                       icon=":material/phone_iphone:")
+        st.caption("Opens a secure payment page. Type your Safaricom number and approve the M-Pesa prompt on your phone.")
     lines = []
     if c.get("mpesa_till"):
         lines.append(f"**M-Pesa → Lipa na M-Pesa → Buy Goods** · Till **{c['mpesa_till']}** · Amount **KES {kes_amt:,}**")
     if c.get("mpesa_paybill"):
-        lines.append(f"**M-Pesa → Lipa na M-Pesa → Pay Bill** · Business **{c['mpesa_paybill']}** · "
-                     f"Account **{c.get('mpesa_account') or 'Dreams'}** · Amount **KES {kes_amt:,}**")
+        lines.append("**M-Pesa → Lipa na M-Pesa → Pay Bill**, then enter (tap a box to copy):")
     if c.get("mpesa_phone"):
         lines.append(f"**M-Pesa → Send Money** · **{c['mpesa_phone']}** ({c.get('mpesa_name') or 'Dreams'}) · "
                      f"Amount **KES {kes_amt:,}**")
     if lines:
         st.markdown("\n\n".join(lines))
-        st.caption(f"M-Pesa will show the name **{c.get('mpesa_name') or 'Dreams'}**. Amounts in dollars are approximate "
-                   f"(KES {tipjar.KES_PER_USD} per $).")
+        if c.get("mpesa_paybill"):
+            k1, k2, k3 = st.columns(3)
+            k1.caption("Business number")
+            k1.code(c["mpesa_paybill"], language=None)
+            k2.caption("Account number")
+            k2.code(c.get("mpesa_account") or "Dreams", language=None)
+            k3.caption("Amount (KES)")
+            k3.code(str(kes_amt), language=None)
+        st.caption(f"Dollar amounts are approximate (KES {tipjar.KES_PER_USD} per $). Any amount is welcome.")
     else:
         st.info("The developer is setting up M-Pesa details. Check back soon. Asante for the thought! 🙏")
     if c.get("card_url"):
