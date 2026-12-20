@@ -2783,6 +2783,110 @@ def page_phone():
                    "as a shortcut, not install it. Use it on your own network, never public Wi-Fi. The first time, "
                    "Windows may ask whether Python can use the network: allow Private networks only.")
 
+def _submitted_ids() -> set[str]:
+    ids = {x["id"] for x in store.get_library() if x.get("id")}
+    ids |= {r["alpha_id"] for r in store.list_alphas(["DONE"], limit=20000) if r.get("submitted") and r.get("alpha_id")}
+    return ids
+
+
+def passed_refresh(n: int) -> str:
+    """Refresh: run BRAIN's submission check on the top-n sim passers that haven't been checked, and fill in
+    pyramid names for ready alphas that don't have them yet. No simulations are used."""
+    from factory import passed
+    sub = _submitted_ids()
+    rows = store.list_alphas(["DONE"], limit=20000)
+    todo = passed.needs_check(rows, sub)[:n]
+    bar = st.progress(0.0, text="Starting…")
+    done = 0
+    for j, r in enumerate(todo, 1):
+        bar.progress((j - 1) / max(1, len(todo)), text=f"BRAIN check {j}/{len(todo)}: {r.get('tag') or r['alpha_id']}…")
+        res = client().check(r["alpha_id"], max_wait=300)
+        if not res.get("_error"):
+            store.update_alpha(r["id"], checks=(res.get("is") or {}).get("checks") or [])
+            done += 1
+    filled = 0
+    for a in passed.ready(store.list_alphas(["DONE"], limit=20000), sub):
+        if a.get("pyramids") is None:
+            try:
+                al = client().get_alpha(a["alpha_id"])
+                row = store.get_alpha(int(a["id"]))
+                m = dict(row.get("metrics") or {})
+                m["pyramids"] = passed.pyramids_from_alpha(al)
+                store.update_alpha(int(a["id"]), metrics=m)
+                filled += 1
+            except Exception:  # noqa: BLE001
+                pass
+    bar.progress(1.0, text="Done.")
+    store.kv_set("passed_refreshed", time.time())
+    return f"Checked {done} of {len(todo)} new sim passers; filled pyramids for {filled}."
+
+
+def page_passed():
+    from factory import passed
+    theme.page_title("Ready to submit", "Every finished alpha that passes all of BRAIN's submission checks and isn't "
+                                        "submitted yet, in a suggested order. You submit by hand.")
+    sub = _submitted_ids()
+    rows_all = store.list_alphas(["DONE"], limit=20000)
+    waiting = passed.needs_check(rows_all, sub)
+    c = st.columns([1.1, 1.3, 3])
+    n = c[1].number_input("Check up to", 1, 30, min(10, max(1, len(waiting))), key="pa_n",
+                          help="BRAIN's check takes up to a few minutes each and is rate-limited per hour.")
+    if c[0].button("🔄 Refresh", type="primary", width="stretch", disabled=not auth_info(),
+                   help="Runs BRAIN's submission check on new sim passers (no sims used), then reloads the list."):
+        st.session_state["pa_msg"] = passed_refresh(int(n))
+        st.rerun()
+    last = store.kv_get("passed_refreshed", 0) or 0
+    c[2].caption((f"Last refresh {dt.datetime.fromtimestamp(last).strftime('%H:%M')}. " if last else "") +
+                 f"**{len(waiting)}** finished alphas pass the sim gates but haven't had BRAIN's correlation check yet: "
+                 "Refresh checks them. The list below also updates by itself every minute.")
+    if st.session_state.get("pa_msg"):
+        st.success(st.session_state.pop("pa_msg"))
+    if not auth_info():
+        st.info("Sign in on Connect to run checks.")
+
+    @st.fragment(run_every="60s")
+    def _table():
+        rows = store.list_alphas(["DONE"], limit=20000)
+        items = passed.ready(rows, _submitted_ids())
+        if not items:
+            st.info("Nothing ready yet. Press Refresh to check new sim passers, or see Near passers for alphas one "
+                    "fix away.", icon=":material/hourglass_empty:")
+            return
+        ids = [a["alpha_id"] for a in items]
+        corr = analysis.pnl_correlation(ids) if len(ids) > 1 else None
+        groups = nearpass.sibling_groups(items, corr)
+        best = nearpass.pick_best(items, groups)
+        items = passed.plan(items, groups, best)
+        today = dt.datetime.now().replace(hour=0, minute=0, second=0).timestamp()
+        k = st.columns(4)
+        k[0].metric("Ready", len(items))
+        k[1].metric("Submit-first picks (★)", len(best))
+        k[2].metric("Days needed", max([a["day"] for a in items if a.get("day")] or [0]),
+                    help="At BRAIN's limit of 4 regular alphas + 1 SuperAlpha a day.")
+        k[3].metric("Submitted today (via the app)", len(store.submissions_since(today)))
+        st.caption("★ = submit first in its sibling group (local PnL corr ≥ 0.7). The others in a group will most "
+                   "likely fail self-correlation once the ★ is in. **Genius 0** = touches 3+ pyramids, so it earns no "
+                   "pyramid credit. Submit on BRAIN or on the Submit page; nothing is submitted for you.")
+        df = pd.DataFrame([{
+            "day": a.get("day") or "", "": "★" if a["alpha_id"] in best else "", "group": f"G{groups.get(a['alpha_id'])}",
+            "alpha": a["alpha_id"], "type": a.get("kind"), "region": a.get("region"), "Sharpe": a.get("sharpe"),
+            "Fitness": a.get("fitness"), "2Y": a.get("two_year"), "prod corr": a.get("prod"), "self corr": a.get("self_corr"),
+            "pyramids": (", ".join(a["pyramids"]) if a.get("pyramids") else ("?" if a.get("pyramids") is None else "—")),
+            "Genius": "0 (3+ pyramids)" if a.get("genius_zero") else "",
+            "watch": a.get("watch") or "", "needs description": ", ".join(a.get("paperwork") or []),
+            "tag": a.get("tag"), "batch": a.get("batch")} for a in items])
+        st.dataframe(df, hide_index=True, width="stretch", height=min(42 + 35 * len(df), 600),
+                     column_config={"alpha": st.column_config.TextColumn("alpha")})
+        stars = [a for a in items if a["alpha_id"] in best]
+        theme.section("Copy the IDs (★ picks, in order)")
+        st.code("\n".join(a["alpha_id"] for a in stars), language=None)
+        pick = st.selectbox("Open on BRAIN", [a["alpha_id"] for a in items], key="pa_open")
+        st.link_button("Open on BRAIN", f"{PLATFORM_URL}/alpha/{pick}", icon=":material/open_in_new:")
+        with st.expander("Text for Claude"):
+            st.code(passed.to_text(items), language=None)
+    _table()
+
+
 def page_nearpass():
     theme.page_title("Near passers", "Alphas one small fix away from submittable, the siblings that would clash once "
                                      "one is submitted, and targeted tune sims.")
@@ -2933,7 +3037,7 @@ PAGES = {
     "Ask AI": page_ai, "AI settings": page_ai_settings,
     "Template sweep": page_sweep, "Appearance": page_appearance, "PowerPool": page_powerpool, "Insights": page_insights,
     "SPC": page_spc, "BRAIN feed": page_feed, "Guide": page_guide, "Setup": page_setup, "Share": page_share,
-    "Phone": page_phone, "Cloud server": page_server, "Near passers": page_nearpass,
+    "Phone": page_phone, "Cloud server": page_server, "Near passers": page_nearpass, "Ready to submit": page_passed,
 }
 NAV = [  # left rail: (group, [(page, icon, label)])
     ("Research", [("Start", ":material/home:", "Home"), ("Factory", ":material/science:", "Factory"),
@@ -2941,6 +3045,7 @@ NAV = [  # left rail: (group, [(page, icon, label)])
                   ("PowerPool", ":material/bolt:", "PowerPool"),
                   ("Import from Claude", ":material/content_paste:", "Import"), ("Run", ":material/play_circle:", "Run"),
                   ("Results", ":material/monitoring:", "Results"),
+                  ("Ready to submit", ":material/verified:", "Ready to submit"),
                   ("Near passers", ":material/target:", "Near passers"),
                   ("Insights", ":material/insights:", "Insights")]),
     ("Combine and submit", [("SuperAlpha", ":material/join_inner:", "SuperAlpha"),

@@ -353,6 +353,18 @@ class SyncService:
             best = nearpass.pick_best(items, groups)
             repo.put_file("outbox/nearpass.txt", nearpass.to_text(items, groups, best), "near-passers")
             return {"ok": True, "rows": len(items), "path": "outbox/nearpass.txt"}
+        if c == "ready_to_submit":
+            # v3.9: the Ready to submit list (all checks pass, not submitted), suggested order, -> outbox/ready.txt
+            from . import analysis, nearpass, passed
+            rows = store.list_alphas(["DONE"], limit=20000, path=self.db)
+            sub = {x["id"] for x in store.get_library(path=self.db) if x.get("id")}
+            items = passed.ready(rows, sub)
+            ids = [a["alpha_id"] for a in items]
+            corr = analysis.pnl_correlation(ids) if len(ids) > 1 else None
+            groups = nearpass.sibling_groups(items, corr)
+            items = passed.plan(items, groups, nearpass.pick_best(items, groups))
+            repo.put_file("outbox/ready.txt", passed.to_text(items), "ready to submit")
+            return {"ok": True, "rows": len(items), "path": "outbox/ready.txt"}
         if c == "describe":
             # fill the description fields BRAIN requires before submission (SuperAlphas need 100+ chars for both)
             body = {}

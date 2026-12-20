@@ -459,6 +459,11 @@ class Worker:
             checks = is_.get("checks") or []
             metrics = {k: v for k, v in is_.items() if k != "checks" and not isinstance(v, (list, dict))}
             metrics.update(investability_metrics(is_))
+            try:
+                from .passed import pyramids_from_alpha
+                metrics["pyramids"] = pyramids_from_alpha(alpha)
+            except Exception:  # noqa: BLE001
+                pass
             upd = dict(status="DONE", alpha_id=alpha_id, metrics=metrics, checks=checks, progress=1.0,
                        error=("WARNING: " + str(data.get("message"))) if status == "WARNING" and data.get("message") else None)
             if self.cfg.fetch_pnl:
