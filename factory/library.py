@@ -83,6 +83,10 @@ def flatten(a: dict) -> dict:
         for k in METRICS:
             if os_.get(k) is not None:
                 row[f"os_{k}"] = os_[k]
+        for k in ("startDate", "sharpe60", "sharpe125", "sharpe250", "sharpe500", "osISSharpeRatio"):
+            if os_.get(k) is not None:
+                row[f"os_{k}"] = os_[k]
+    row["sim_start"], row["sim_end"] = st.get("startDate"), st.get("endDate")
     checks = is_.get("checks") or []
     row["fails"] = ",".join(c.get("name", "") for c in checks if c.get("result") in ("FAIL", "ERROR"))
     cls = []
@@ -255,7 +259,9 @@ def to_tsv(rows: list[dict], cols: list[str]) -> str:
 REG_COLS = ["id", "status", "date_submitted", "region", "universe", "delay", "decay", "neutralization", "truncation",
             "maxTrade", "sharpe", "fitness", "turnover", "returns", "drawdown", "margin", "sharpe_2y", "sharpe_1y",
             "sharpe_after_submit", "days_after_submit", "max_corr", "n_ops", "operators", "fields", "groups", "classes",
-            "name", "tags", "code", "os_sharpe", "os_fitness", "os_turnover", "os_returns", "os_drawdown", "os_keys"]
+            "name", "tags", "code", "os_sharpe", "os_fitness", "os_turnover", "os_returns", "os_drawdown", "os_keys",
+            "os_startDate", "os_sharpe250", "os_sharpe500", "os_osISSharpeRatio", "sim_start", "sim_end",
+            "pnl_days", "pnl_last_date"]
 SUP_COLS = ["id", "status", "date_submitted", "region", "universe", "delay", "decay", "neutralization", "truncation",
             "maxTrade", "selectionHandling", "selectionLimit", "sharpe", "fitness", "turnover", "returns", "drawdown",
             "margin", "sharpe_2y", "sharpe_1y", "sharpe_after_submit", "max_corr", "selection_vars", "operators",
