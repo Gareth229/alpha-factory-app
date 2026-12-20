@@ -88,6 +88,73 @@ def expand(expr: str, choices: dict[str, list[str]], *, distinct: bool = True, c
     return out, total
 
 
+def pick(expr: str, choices: dict[str, list[str]], n: int, *, distinct: bool = True, seed: int = 7,
+         skip=None, ok=None, pool_cap: int = 50_000) -> dict:
+    """Choose up to `n` new alphas from the template with no ticking needed.
+
+    - never the same expression twice, and (distinct=True) never the same field in two blanks;
+    - fields are spread out: every field is used once before any field is used twice;
+    - skip(expression) -> True drops alphas already simulated; ok(expression) -> False drops ones
+      that fail the pre-check. Both are only called on candidates that would otherwise be picked.
+    Returns {"picked": [(expression, mapping)], "total": combinations, "known": n, "bad": n}.
+    """
+    out = {"picked": [], "total": 0, "known": 0, "bad": 0}
+    names = find_blanks(expr)
+    if not names or any(not choices.get(nm) for nm in names) or n <= 0:
+        return out
+    pools = [list(dict.fromkeys(choices[nm])) for nm in names]
+    rng = random.Random(seed)
+    size = 1
+    for p in pools:
+        size *= len(p)
+    if size <= pool_cap:
+        cands = list(itertools.product(*pools))
+    else:  # too many to list: a repeatable random sample
+        seen_c: set = set()
+        tries = 0
+        while len(seen_c) < pool_cap and tries < pool_cap * 4:
+            seen_c.add(tuple(rng.choice(p) for p in pools))
+            tries += 1
+        cands = list(seen_c)
+    if distinct and len(names) > 1:
+        cands = [c for c in cands if len(set(c)) == len(c)]
+    out["total"] = len(cands) if size <= pool_cap else size
+    rng.shuffle(cands)
+    used: dict[tuple[int, str], int] = {}
+    seen_e: set[str] = set()
+    dropped: set[int] = set()
+    level = 0
+    while len(out["picked"]) < n and len(dropped) < len(cands):
+        progressed = False
+        for i, c in enumerate(cands):
+            if i in dropped:
+                continue
+            if any(used.get((k, f), 0) > level for k, f in enumerate(c)):
+                continue
+            dropped.add(i)
+            mapping = dict(zip(names, c))
+            e = fill(expr, mapping)
+            if e in seen_e:
+                continue
+            seen_e.add(e)
+            if skip and skip(e):
+                out["known"] += 1
+                continue
+            if ok and not ok(e):
+                out["bad"] += 1
+                continue
+            out["picked"].append((e, mapping))
+            progressed = True
+            for k, f in enumerate(c):
+                used[(k, f)] = used.get((k, f), 0) + 1
+            if len(out["picked"]) >= n:
+                break
+        level += 1
+        if not progressed and level > len(cands):
+            break
+    return out
+
+
 def short_tag(prefix: str, i: int, mapping: dict[str, str]) -> str:
     bits = []
     for v in mapping.values():

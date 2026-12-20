@@ -112,6 +112,13 @@ def alpha_hash(expression: str, settings: dict, kind: str = "REGULAR", selection
     return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def known_hashes(path=None) -> set[str]:
+    """Hashes of alphas already queued, running or simulated (ERROR/CANCELLED rows can be re-queued)."""
+    with connect(path) as con:
+        return {r[0] for r in con.execute(
+            "SELECT hash FROM alphas WHERE status NOT IN ('ERROR', 'CANCELLED')")}
+
+
 # ---------------------------------------------------------------------------
 # alphas
 # ---------------------------------------------------------------------------

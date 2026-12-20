@@ -1585,8 +1585,8 @@ def _sweep_load(region: str, s: dict, ds: str, key: str) -> list[dict]:
 def page_sweep():
     theme.page_title("Template sweep", "Paste one alpha, leave blanks, and test it with every field of a dataset.")
     st.markdown('<div class="af-muted">Write <b>x</b> where a field should go (add <b>y</b> and <b>z</b> for more '
-                'blanks, or name them like <code>{signal}</code>). Pick the dataset for each blank, and the app '
-                'builds one alpha per field, checks them, and queues them. Nothing is simulated until you press Run.'
+                'blanks, or name them like <code>{signal}</code>). Pick the dataset for each blank, type how many to '
+                'simulate, and the app picks that many new alphas (no repeats) and queues them.'
                 '</div>', unsafe_allow_html=True)
 
     theme.section("1 · Your template")
@@ -1649,46 +1649,55 @@ def page_sweep():
 
     if len(choices) < len(blanks):
         return
-    theme.section("4 · Review and queue")
-    c = st.columns([1.2, 1.2, 1.2, 1.6])
-    cap = c[0].number_input("Most alphas to build", 1, 2000, 100, 10, key="sw_cap",
-                            help="If there are more combinations, a repeatable random sample is taken.")
-    distinct = c[1].checkbox("Never the same field twice", True, key="sw_distinct", disabled=len(blanks) < 2)
-    op_cap = c[2].number_input("Operator cap", 1, 64, 12, key="sw_opcap")
-    batch = c[3].text_input("Batch name", f"sweep-{dt.datetime.now():%m%d-%H%M}", key="sw_batch")
-    variants, total = sweep.expand(expr, choices, distinct=distinct, cap=int(cap))
-    if not variants:
-        st.info("No combinations. Loosen the field filters.")
+    theme.section("4 · How many to simulate")
+    c = st.columns([1.3, 1.0, 1.6])
+    n_want = c[0].number_input("How many to simulate", 1, 2000, 50, 10, key="sw_n",
+                               help="The app picks this many new alphas by itself: no ticking needed.")
+    op_cap = c[1].number_input("Operator cap", 1, 64, 12, key="sw_opcap")
+    batch = c[2].text_input("Batch name", f"sweep-{dt.datetime.now():%m%d-%H%M}", key="sw_batch")
+    known = store.known_hashes()
+    res = sweep.pick(expr, choices, int(n_want), distinct=True,
+                     skip=lambda e: store.alpha_hash(e, s) in known,
+                     ok=lambda e: precheck(e, region, int(op_cap), None).status != "ERROR")
+    picked = res["picked"]
+    if not picked:
+        if res["known"]:
+            st.info(f"Every combination has already been simulated ({res['known']}). Add a dataset or loosen the filters.")
+        else:
+            st.info("No alphas to build. Loosen the field filters or raise the operator cap.")
         return
-    rows = []
-    for i, (e, m) in enumerate(variants, 1):
-        an = precheck(e, region, int(op_cap), None)
-        rows.append({"add": an.status != "ERROR", "tag": sweep.short_tag("SW", i, m), "check": an.status,
-                     "ops": an.op_count, "expression": e, "issues": an.summary() if an.status != "OK" else ""})
-    note = f" (sampled from {total:,} combinations)" if total > len(variants) else ""
-    st.markdown(f"**{len(variants)} alphas ready{note}.** Untick any you don't want.")
-    ed = st.data_editor(pd.DataFrame(rows), hide_index=True, width="stretch", height=360, key=f"sw_ed_{hash(expr)}_{len(rows)}",
-                        column_config={"add": st.column_config.CheckboxColumn("add", width="small"),
-                                       "expression": st.column_config.TextColumn("expression", width="large")},
-                        disabled=["tag", "check", "ops", "expression", "issues"])
-    sel = [i for i, v in enumerate(ed["add"]) if v]
+    extra = []
+    if res["known"]:
+        extra.append(f"{res['known']} already simulated, skipped")
+    if res["bad"]:
+        extra.append(f"{res['bad']} failed the pre-check, skipped")
+    short = f" Only {len(picked)} new ones exist." if len(picked) < int(n_want) else ""
+    st.markdown(f"**{len(picked)} new alphas ready** from {res['total']:,} combinations"
+                + (f" ({'; '.join(extra)})" if extra else "") + f".{short}")
+    st.caption("No field repeats inside an alpha, no expression twice, and every field is used once before any "
+               "is used again. Press Queue again later to get the next set.")
+    with st.expander(f"Preview the {len(picked)} alphas"):
+        st.dataframe(pd.DataFrame([{"tag": sweep.short_tag("SW", i, m), "expression": e}
+                                   for i, (e, m) in enumerate(picked, 1)]),
+                     hide_index=True, width="stretch", height=300)
     left = sims_left_text()
     b1, b2, _ = st.columns([1.2, 1.4, 2])
-    go_q = b1.button(f"Queue {len(sel)}", type="primary", disabled=not sel, icon=":material/playlist_add:", width="stretch")
-    go_run = b2.button(f"Queue {len(sel)} and run", disabled=not sel or not auth_info(), icon=":material/play_arrow:",
-                       width="stretch")
-    st.caption(f"Each alpha is one simulation. Sims left today: {left}. Identical alphas you've already run are skipped.")
+    go_q = b1.button(f"Queue {len(picked)}", type="primary", icon=":material/playlist_add:", width="stretch",
+                     key="sw_go_q")
+    go_run = b2.button(f"Queue {len(picked)} and run", disabled=not auth_info(), icon=":material/play_arrow:",
+                       width="stretch", key="sw_go_run")
+    twin_note = " Sign-flip twins are added in this region, so each alpha costs two sims." if region in SIGN_FLIP_REGIONS else ""
+    st.caption(f"Each alpha is one simulation. Sims left today: {left}.{twin_note}")
     if go_q or go_run:
-        items = [{"expression": rows[i]["expression"], "settings": s, "tag": rows[i]["tag"],
-                  "mechanism": "template sweep", "rationale": f"Template: {expr}"} for i in sel]
+        items = [{"expression": e, "settings": s, "tag": sweep.short_tag("SW", i, m),
+                  "mechanism": "template sweep", "rationale": f"Template: {expr}"}
+                 for i, (e, m) in enumerate(picked, 1)]
         made, dup, tw = enqueue(items, batch, region in SIGN_FLIP_REGIONS, "sweep")
         st.session_state["last_region"] = region
-        msg = f"Queued {made} alphas ({dup} already simulated before, skipped)."
         if go_run and not worker().alive():
             store.kv_set("runner_user_stopped", False)
             worker().start()
-            msg += " The runner has started."
-        st.success(msg + " Follow them on **Run**, results land in **Results**.")
+        st.rerun()
 
 
 # ---------------------------------------------------------------------------
